@@ -16,6 +16,8 @@ type Box = { x: number; y: number; width: number; height: number };
 export interface BeatgridHook {
   /** 'capture' with ?capture=1 (page clock, no sound), otherwise 'audio'. */
   mode: 'audio' | 'capture';
+  /** True when the page opened with the demo chain (the default; ?demo=0 starts empty). */
+  demo: boolean;
   tracks: { id: string; short: string; name: string }[];
   steps: number;
   /** pattern[track][step], a copy. */
@@ -187,6 +189,7 @@ declare global {
 
 export interface HookDeps {
   getPattern: () => Pattern;
+  demo: boolean;
   getBank: () => Bank;
   /** Press a key by index; returns the slot on the grid. */
   selectPattern: (slot: number) => number;
@@ -252,6 +255,7 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
 
   window.beatgrid = {
     mode: engine.mode,
+    demo: deps.demo,
     tracks: TRACKS.map((t) => ({ ...t })),
     steps: STEPS,
     getPattern: () => getPattern().map((row) => [...row]),

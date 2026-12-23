@@ -1,48 +1,46 @@
 # Beatgrid
 
-A 16-step drum machine with synthesised drums and WAV export, built with TypeScript, an HTML canvas and Vite.
+A 16-step drum machine in the browser: six synthesised drum voices, four patterns, a pattern chain, swing, and WAV export of the chain that sounds exactly like what you hear. Built with TypeScript, an HTML canvas, Web Audio and Vite.
 
-## Run it
+## Start it
+
+You need [Node.js](https://nodejs.org/) 22 (what CI uses).
 
 ```
 npm install
 npm start
 ```
 
-Then open http://localhost:5173.
+Then open http://localhost:5173. A fresh page opens with a short demo chain loaded: press **Space** (or **PLAY**) to hear it.
 
-## Other commands
+To build a static copy instead, `npm run build` writes it to `dist/`, and `npm run preview` serves that at http://localhost:4173.
 
-| Command | What it does |
-| --- | --- |
-| `npm test` | Unit tests (Vitest) |
-| `npm run typecheck` | TypeScript check |
-| `npm run build` | Type-check and build to `dist/` |
-| `npm run shot` | Headless screenshot to `shots/panel.png` using the installed Chrome |
-| `npm run check:grid` | Headless check: clicks pads with the mouse and reads the pattern back |
-| `npm run check:play` | Headless check: kick sound, Play/Stop, running light, capture mode |
-| `npm run check:voices` | Headless check: every voice and the hi-hat choke measured from offline renders, then a live six-row beat |
-| `npm run check:tempo` | Headless check: tempo knob by mouse, the display, exact step timing across a tempo change |
-| `npm run check:swing` | Headless check: swing knob by mouse, exact swung step times, live straight-to-shuffle measured from the scheduled audio times |
-| `npm run check:debug` | Headless check: D toggles the debug view, off-beat ticks slide right as the swing knob turns, waveforms drawn, capture mode |
-| `npm run check:patterns` | Headless check: a beat in A, B empty, edits in B, back to A by key and button with the beat intact, keys 1–4 |
-| `npm run check:cue` | Headless check: a key pressed while playing cues its pattern, blinks in time, and takes over at the bar line; records the real output and checks the new pattern is heard on the one (saves `shots/cue-recording.wav`) |
-| `npm run check:chain` | Headless check: CHAIN write mode, letters building up A A B C in the chain window, Backspace, 16-entry limit, CLR, debug strip under the chain row |
-| `npm run check:chain-play` | Headless check: a chain of A A B C plays bar by bar with the cell lit and the grid following; records the real output and tells the bars apart by their hits and brightness (saves `shots/chain-recording.wav`) |
-| `npm run check:export` | Headless check: the WAV export's format, beat 1 on sample 0, ring-out, bars A A B C, swing to the sample, the same kick everywhere; then the chain recorded live and the export compared bar for bar (saves `shots/export-chain.wav`, `shots/export-live.wav`) |
-| `npm run check:export-button` | Headless check: clicking EXPORT downloads `beatgrid-AABC-120bpm.wav` (format, contents), the display while rendering and after, E key, the name without a chain and with swing, exporting while playing |
-| `npm run check:copy` | Headless check: COPY then a letter; copy A into C, change C, A unchanged; keyboard, cancelling, copying while playing |
+## Controls
 
-The headless checks run Chrome with `--disable-gpu`: headless Chrome's emulated GPU stalls the page for up to a second when the canvas redraws outside a frame, which would make the scheduler skip steps. Set `CHROME_ARGS` to override.
+| To | With the mouse | Keyboard |
+| --- | --- | --- |
+| Play / stop | **PLAY** / **STOP** | **Space** |
+| Turn a step on or off | Click its pad | |
+| Change the tempo or swing | Drag the knob up or down (hold **Shift** for fine steps), or use the mouse wheel over it; double-click to reset | |
+| Show pattern A–D | Click **A**–**D** | **1**–**4** |
+| Copy the pattern on the grid | **COPY**, then the letter to copy it to | **C**, then **1**–**4**; **Esc** cancels |
+| Write the chain | **CHAIN**, then letters; **CHAIN** again to finish | **1**–**4** add, **Backspace** removes the last, **Esc** finishes |
+| Empty the chain | **CLR** | |
+| Download the chain as a WAV | **EXPORT** | **E** |
+| Show the debug view | | **D** |
 
-Play and stop with the buttons or the space bar. Drag a knob up or down (Shift for fine steps), use the mouse wheel over it for one unit at a time, or double-click it to reset.
+Number keys pick patterns, rather than A–D, because C and D are taken by COPY and the debug view.
 
-- **Tempo:** 60–200 BPM, starts at 120.
-- **Swing:** 50% (straight) to 75% (heavy shuffle), starts at 50%. Every second 16th is pushed later: at S% the first 16th of each pair takes S% of the pair's time. The display shows the swing while you turn it, then goes back to BPM.
+## Tempo and swing
+
+- **Tempo:** 60–200 BPM; double-click resets it to 120.
+- **Swing:** 50% (straight) to 75% (heavy shuffle); double-click resets it to 50%. Every second 16th is pushed later: at S% the first 16th of each pair takes S% of the pair's time. The red display shows the swing while you turn it, then goes back to the tempo.
+
+Both take effect from the next step, so you can turn them while it plays.
 
 ## Patterns
 
-Four patterns, **A** to **D**, each with its own steps. Click a pattern key (or press **1**–**4**) to show that pattern on the grid and edit it; the other patterns keep their steps. The selected key stays pushed in with its LED lit, and a small orange dot under a letter means that pattern has steps in it. (Number keys are used instead of A–D because D opens the debug view.)
+Four patterns, **A** to **D**, each with its own steps. Click a pattern key (or press **1**–**4**) to show that pattern on the grid and edit it; the other patterns keep their steps. The selected key stays pushed in with its LED lit, and a small orange dot under a letter means that pattern has steps in it.
 
 While playing, pressing another pattern key **cues** it: the current pattern plays to the end of its bar and the new one comes in on the next step 1. Until then the cued key blinks in time, lit for the first half of each beat. The grid follows what you hear, switching when the running light reaches step 1. Press the playing pattern's key to cancel a cue. A cue made in the last ~0.1 s of a bar, after the next bar has already been scheduled, takes effect a bar later. Stop leaves the grid on the pattern that was playing, and Play starts from it.
 
@@ -54,41 +52,75 @@ The red window under the grid holds the **chain**: up to 16 patterns in play ord
 
 **Playing a chain:** when the chain isn't empty, Play starts at its first cell and each bar plays the next one, looping back to the start after the last. The cell being heard glows, and the grid and the pattern keys show its pattern, changing as the running light reaches step 1. While a chain plays, the chain decides every bar, so pattern keys don't cue anything (in write mode they still add to the chain). Changes to the chain while playing count from the next bar line. CLR while playing leaves the current pattern playing, with cueing back as normal. Stop leaves the grid on the pattern last heard; Play starts the chain from the top again. With an empty chain, playback works as before.
 
-All sound goes through a limiter whose built-in look-ahead delays everything by about 6 ms. It is the same for every sound, so the timing between hits is unchanged. The limiter also needs ~0.1 s of silence to settle after the audio starts, so the very first Play after loading the page waits until it has (about 0.1 s longer than later Plays).
-
 ## WAV export
 
 Press **EXPORT** (or **E**) and the browser downloads the chain as a WAV file named after it, e.g. `beatgrid-AABC-120bpm.wav` (without a chain, the pattern on the grid: `beatgrid-B-96bpm.wav`; with swing, `-swing62` is added). While it renders, the red display runs a dash under EXPORT · RENDERING and the EXPORT key stays lit; then it shows SAVED · BARS with the number of bars for a moment, or Err if something went wrong. It renders in the background, so the beat keeps playing if you export while it plays. A short chain takes well under a second; the longest (16 bars at 60 BPM, 64 s of audio) a few seconds.
 
-The export renders the chain offline and encodes it as a 16-bit stereo WAV (44.1 kHz by default). It goes through the same code as live playback, so the file sounds like the chain playing:
+The file is a 16-bit stereo WAV at 44.1 kHz:
 
-- **The same master chain:** `buildMaster(ctx)` in `src/audio/master.ts` builds the gain and limiter for both.
-- **The same sequencer:** the export drives the real `Transport` (its `StepSequencer`, swing rule, chain and bar logic) on a virtual clock (`src/exportPlan.ts`), triggering the same voices into an `OfflineAudioContext` (`src/audio/render.ts`).
-- **What's in the file:** one pass of the chain from Play, or one bar of the pattern on the grid when there's no chain, at the current tempo and swing, followed by the ring-out of the last hits until it is silent at 16 bits.
-- **Beat 1 is on sample 0:** the limiter's look-ahead is measured at the export's sample rate (a click is sent through the real chain) and that many samples are cut from the start, so the bars line up with a sequencer's grid. The limiter is also given time to settle in silence before beat 1, as it has live.
+- **What's in it:** one pass of the chain from Play (or one bar of the pattern on the grid when there's no chain), at the current tempo and swing, followed by the ring-out of the last hits until it is silent at 16 bits.
+- **Beat 1 is on sample 0,** so the bars line up with a sequencer's grid when you drop the file in.
+- **It sounds like what you hear.** It is rendered offline through the same code as live playback: the same master chain (`buildMaster(ctx)` in `src/audio/master.ts`), the same voices, and the real `Transport` with its `StepSequencer`, swing rule and chain logic, driven on a virtual clock (`src/exportPlan.ts`) into an `OfflineAudioContext` (`src/audio/render.ts`). `npm run check:export` records the chain playing live and compares it with the file bar for bar.
 
-No sound plays and no live AudioContext is needed, so it works in capture mode too.
+All sound goes through a limiter whose built-in look-ahead delays everything by about 6 ms; it is the same for every sound, so the timing between hits is unchanged. The export measures that delay at its sample rate (a click sent through the real chain) and cuts exactly that much from the start. The limiter also needs ~0.1 s of silence to settle after the audio starts, so the first Play after loading the page waits until it has (about 0.1 s longer than later Plays), and the export renders the same settling time before beat 1.
 
 Chrome's offline renderer isn't bit-for-bit repeatable (samples vary by ~1e-7 between renders), so two exports of the same chain can differ by one 16-bit step in a handful of samples, about −130 dB.
 
-## Debug view
+## The demo
 
-Press **D** (or open with `?debug=1`) to show what is normally invisible:
+A fresh page opens with a four-bar demo, chain **A A B C** at 120 BPM with a light 54% swing: A is the groove, B a variation that ends on an open hat (cut short by the next closed hat), C a fill on snare and tom. D is left empty. It's defined in `src/core/demo.ts`. Nothing is saved between visits yet, so every page load starts with the demo; open the page with `?demo=0` to start with an empty panel.
+
+## Options in the address bar
+
+| Option | What it does |
+| --- | --- |
+| `?demo=0` | Start with an empty panel instead of the demo |
+| `?debug=1` | Start with the debug view on (same as pressing **D**) |
+| `?capture=1` | Capture mode, for recording the panel frame by frame (below) |
+
+They can be combined, e.g. `?capture=1&demo=0`.
+
+**Debug view** (**D** or `?debug=1`) shows what is normally invisible:
 
 - **Timing strip** under the chain window: a faint line for each step on the straight grid, under its pad, and an orange tick where the step really lands. With swing, every second tick slides right, with an arrow and its delay in ms. While playing, the ticks are measured from the scheduler's actual step times ("SCHEDULED TIMES") and a green cursor sweeps the bar; when stopped they show what the swing rule predicts.
-- **Waveforms**: each row's label shows a picture of that voice, rendered once offline with the real voice code. Each picture spans the voice's own length, printed in its corner.
+- **Waveforms:** each row's label shows a picture of that voice, rendered once offline with the real voice code. Each picture spans the voice's own length, printed in its corner.
 
-It works with `?capture=1` too (it renders offline, so no AudioContext is created).
+**Capture mode** (`?capture=1`): the running light and pad flashes follow the page clock (`performance.now()`) instead of the audio clock, and no sound is made (no AudioContext is created). A recorder that steps `performance.now()` steps the machine with it, and Play needs no user gesture. The debug view and the export both work in capture mode, since they render offline.
 
-## Capture mode
+## Development
 
-Open `http://localhost:5173/?capture=1` for frame-by-frame recording. The running light and pad flashes follow the page clock (`performance.now()`) instead of the audio clock, and no sound is made (no AudioContext is created). A recorder that steps `performance.now()` steps the machine with it, and Play needs no user gesture.
+| Command | What it does |
+| --- | --- |
+| `npm start` (or `npm run dev`) | Dev server at http://localhost:5173 |
+| `npm run typecheck` | TypeScript check |
+| `npm test` | Unit tests (Vitest) |
+| `npm run build` | Type-check and build to `dist/` |
+| `npm run preview` | Serve the built `dist/` |
+| `npm run shot` | Headless screenshot of a fresh page to `shots/panel.png` |
+| `npm run check:grid` | Clicks pads with the mouse and reads the pattern back |
+| `npm run check:play` | Kick sound, Play/Stop, running light, capture mode |
+| `npm run check:voices` | Every voice and the hi-hat choke measured from offline renders, then a live six-row beat |
+| `npm run check:tempo` | Tempo knob by mouse, the display, exact step timing across a tempo change |
+| `npm run check:swing` | Swing knob by mouse, exact swung step times, live straight-to-shuffle measured from the scheduled audio times |
+| `npm run check:debug` | D toggles the debug view, off-beat ticks slide right as the swing knob turns, waveforms drawn, capture mode |
+| `npm run check:patterns` | A beat in A, B empty, edits in B, back to A by key and button with the beat intact, keys 1–4 |
+| `npm run check:cue` | A key pressed while playing cues its pattern, blinks in time, and takes over at the bar line; records the real output and checks the new pattern is heard on the one (saves `shots/cue-recording.wav`) |
+| `npm run check:copy` | COPY then a letter; copy A into C, change C, A unchanged; keyboard, cancelling, copying while playing |
+| `npm run check:chain` | CHAIN write mode, letters building up A A B C in the chain window, Backspace, 16-entry limit, CLR, debug strip under the chain row |
+| `npm run check:chain-play` | A chain of A A B C plays bar by bar with the cell lit and the grid following; records the real output and tells the bars apart by their hits and brightness (saves `shots/chain-recording.wav`) |
+| `npm run check:export` | The WAV export's format, beat 1 on sample 0, ring-out, bars A A B C, swing to the sample, the same kick everywhere; then the chain recorded live and the export compared bar for bar (saves `shots/export-chain.wav`, `shots/export-live.wav`) |
+| `npm run check:export-button` | Clicking EXPORT downloads `beatgrid-AABC-120bpm.wav` (format, contents), the display while rendering and after, E key, the name without a chain and with swing, exporting while playing |
+| `npm run check:demo` | A fresh page opens with the demo A A B C loaded; Space plays the four bars (recorded and compared bar by bar); `?demo=0` starts empty (saves `shots/demo-recording.wav`) |
 
-## Test hook
+**CI:** `.github/workflows/ci.yml` runs the type-check, the unit tests and the build on every push (Node 22, Ubuntu). It is a check only: nothing is released or deployed.
 
-The page exposes `window.beatgrid` for headless scripts:
+**The headless checks** (`check:*`) start Vite themselves and drive the installed Chrome headless through `playwright-core` (set `CHROME_PATH` if it isn't at the usual place), using the real mouse and keyboard and, in audio mode, recording the real output. They aren't run in CI. Pages they open start empty (`?demo=0`) unless a check asks for the demo. Chrome runs with `--disable-gpu`: headless Chrome's emulated GPU stalls the page for up to a second when the canvas redraws outside a frame, which would make the scheduler skip steps. Set `CHROME_ARGS` to override.
 
-- `mode`: `'audio'`, or `'capture'` with `?capture=1`
+### Test hook
+
+The page exposes `window.beatgrid` for headless scripts. Positions are in viewport CSS pixels, ready for `page.mouse.click(x, y)`.
+
+- `mode`: `'audio'`, or `'capture'` with `?capture=1`; `demo`: whether the page opened with the demo chain
 - `tracks`, `steps`: the six voices and the step count (16)
 - `getPattern()`: `pattern[track][step]` as booleans, for the pattern on the grid
 - `getPatternStrings()`: one string per track, e.g. `"x...x...x...x..."`

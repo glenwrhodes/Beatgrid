@@ -4,6 +4,7 @@ import { renderWaveforms, type Waveform } from './audio/waveforms';
 import { cursorPosition, measuredOffsets, predictedOffsets } from './core/debug';
 import { copyPattern, emptyBank, keyLooks, PATTERN_COUNT, PATTERN_NAMES, selectPattern, setPatternAt, type Bank } from './core/bank';
 import { appendToChain, chainCells, chainToString, removeLast, type Chain } from './core/chain';
+import { DEMO, demoBank } from './core/demo';
 import { exportFileName } from './core/exportName';
 import { countSteps, toggleStep, type Pattern } from './core/pattern';
 import { clampKnob, dragKnobValue, SWING_KNOB, TEMPO_KNOB, type KnobSpec } from './core/tempo';
@@ -33,6 +34,12 @@ const WAVE_COLUMNS = 78;
 
 const params = new URLSearchParams(location.search);
 const capture = params.get('capture') === '1';
+/**
+ * A fresh page opens with the demo chain so the panel isn't empty; ?demo=0
+ * starts empty. Nothing is saved between visits yet, so every visit is a
+ * first visit; once patterns are saved, load the demo only when nothing is.
+ */
+const withDemo = params.get('demo') !== '0';
 
 const canvas = document.getElementById('panel') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -40,7 +47,7 @@ const ctx = canvas.getContext('2d')!;
 const staticLayer = document.createElement('canvas');
 
 /** Patterns A–D and the one on the grid. */
-let bank: Bank = emptyBank();
+let bank: Bank = withDemo ? demoBank() : emptyBank();
 /**
  * The slot on the grid. Stopped, it is the selected slot. Playing, it is the
  * slot under the running light, so the grid changes when you hear the bar
@@ -51,8 +58,8 @@ function gridSlot(): number {
 }
 /** The pattern on the grid. */
 const pattern = (): Pattern => bank.patterns[gridSlot()];
-let bpm = DEFAULT_BPM;
-let swing = DEFAULT_SWING;
+let bpm = withDemo ? DEMO.bpm : DEFAULT_BPM;
+let swing = withDemo ? DEMO.swing : DEFAULT_SWING;
 let hover: PadHit | null = null;
 let hoverButton: ButtonId | null = null;
 let pressed: ButtonId | null = null;
@@ -62,7 +69,7 @@ let hoverCopy = false;
 /** COPY was pressed: the next letter receives the pattern on the grid. */
 let copyArmed = false;
 /** The pattern chain (slots in play order). When it isn't empty, playback follows it bar by bar. */
-let chain: Chain = [];
+let chain: Chain = withDemo ? DEMO.chain : [];
 /** CHAIN pressed: letter presses add to the chain instead of selecting. */
 let chainWrite = false;
 let hoverChainKey: ChainKeyId | null = null;
@@ -541,6 +548,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('resize', resize);
 installHook(canvas, {
   getPattern: pattern,
+  demo: withDemo,
   getBank: () => bank,
   selectPattern: pressSlot,
   getGridSlot: gridSlot,

@@ -25,7 +25,8 @@
     "check:chain": "node scripts/check-chain.mjs",
     "check:chain-play": "node scripts/check-chain-play.mjs",
     "check:export": "node scripts/check-export.mjs",
-    "check:export-button": "node scripts/check-export-button.mjs"
+    "check:export-button": "node scripts/check-export-button.mjs",
+    "check:demo": "node scripts/check-demo.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1",

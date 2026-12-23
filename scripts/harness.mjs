@@ -17,8 +17,10 @@ export function shotPath(name) {
 
 /**
  * run(fn) where fn({ browser, open }) and
- * open({ viewport, scale, query, init }) returns a loaded page.
+ * open({ viewport, scale, query, init, demo }) returns a loaded page.
  * `init` is a function run in the page before any of its scripts.
+ * Pages start empty (?demo=0), as the checks expect, unless `demo: true`
+ * asks for the demo chain a fresh page normally opens with.
  */
 export async function run(fn) {
   const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: 'error' });
@@ -30,7 +32,8 @@ export async function run(fn) {
   const args = (process.env.CHROME_ARGS ?? '--disable-gpu').split(' ').filter(Boolean);
   const browser = await chromium.launch({ executablePath: CHROME, headless: true, args });
   const errors = [];
-  const open = async ({ viewport = { width: 1328, height: 768 }, scale = 1, query = '', init } = {}) => {
+  const open = async ({ viewport = { width: 1328, height: 768 }, scale = 1, query = '', init, demo = false } = {}) => {
+    if (!demo) query = query ? `${query}&demo=0` : '?demo=0';
     const page = await browser.newPage({ viewport, deviceScaleFactor: scale });
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     page.on('pageerror', (e) => errors.push(String(e)));

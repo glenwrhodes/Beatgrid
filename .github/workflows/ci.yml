@@ -1,0 +1,41 @@
+# Check every push: type-check, unit tests, build. A check only: nothing is
+# released, published or deployed, and the built files are thrown away.
+# (The headless browser checks, npm run check:*, need Chrome and real audio
+# timing, so they are run locally, not here.)
+name: CI
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces a run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Type-check, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
