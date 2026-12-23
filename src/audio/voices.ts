@@ -4,6 +4,8 @@
  * the caller can cancel them.
  */
 
+import { ChokeGroup } from '../core/choke';
+
 const noiseCache = new WeakMap<BaseAudioContext, AudioBuffer>();
 const curveCache = new WeakMap<BaseAudioContext, Float32Array<ArrayBuffer>>();
 
@@ -151,7 +153,118 @@ export function clap(ctx: BaseAudioContext, out: AudioNode, t: number, velocity 
   return [noise];
 }
 
+/* ---- Hi-hats ---- */
+
+/** Inharmonic ratios over a 40 Hz base give the metallic, cymbal-like clang. */
+const HAT_RATIOS = [2, 3, 4.16, 5.43, 6.79, 8.21];
+const HAT_BASE = 40;
+export const CLOSED_HAT_DECAY = 0.07;
+/** Time to fall 60 dB. */
+export const OPEN_HAT_DECAY = 0.8;
+/** How fast a choked open hat is cut, in seconds (short, but not a click). */
+const CHOKE_TIME = 0.006;
+
+/** Open hats still ringing, per context, so a closed hat can cut them off. */
+const hatChokes = new WeakMap<BaseAudioContext, ChokeGroup<GainNode>>();
+function chokeGroup(ctx: BaseAudioContext): ChokeGroup<GainNode> {
+  let g = hatChokes.get(ctx);
+  if (!g) {
+    g = new ChokeGroup<GainNode>();
+    hatChokes.set(ctx, g);
+  }
+  return g;
+}
+
+/** Cut off every open hat that started before `t`. */
+function chokeOpenHats(ctx: BaseAudioContext, t: number): void {
+  for (const gain of chokeGroup(ctx).choke(t)) {
+    gain.gain.setValueAtTime(1, t);
+    gain.gain.linearRampToValueAtTime(0, t + CHOKE_TIME);
+  }
+}
+
+/** Shared hat sound: six detuned squares, band-passed high, with a decay envelope. */
+function hat(ctx: BaseAudioContext, out: AudioNode, t: number, decay: number, level: number): AudioScheduledSourceNode[] {
+  const mix = ctx.createGain();
+  mix.gain.value = 1 / HAT_RATIOS.length;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 10000;
+  bp.Q.value = 0.9;
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 7000;
+  // Falls 60 dB over `decay`, then a 20 ms fade to true silence. (A fall to
+  // -80 dB loses the open hat's ring too early.)
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, t);
+  amp.gain.exponentialRampToValueAtTime(level, t + 0.002);
+  amp.gain.exponentialRampToValueAtTime(level * 0.001, t + decay);
+  amp.gain.linearRampToValueAtTime(0, t + decay + 0.02);
+  mix.connect(bp).connect(hp).connect(amp).connect(out);
+
+  const nodes: AudioScheduledSourceNode[] = [];
+  for (const r of HAT_RATIOS) {
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.value = HAT_BASE * r;
+    o.connect(mix);
+    o.start(t);
+    o.stop(t + decay + 0.03);
+    nodes.push(o);
+  }
+  return nodes;
+}
+
+/** Closed hat: short and tight. Cuts off any open hat that is still ringing. */
+export function closedHat(ctx: BaseAudioContext, out: AudioNode, t: number, velocity = 1): AudioScheduledSourceNode[] {
+  chokeOpenHats(ctx, t);
+  return hat(ctx, out, t, CLOSED_HAT_DECAY, 3 * velocity);
+}
+
+/** Open hat: the same metal, ringing on. A closed hat (or the next open hat) cuts it off. */
+export function openHat(ctx: BaseAudioContext, out: AudioNode, t: number, velocity = 1): AudioScheduledSourceNode[] {
+  chokeOpenHats(ctx, t);
+  const choke = ctx.createGain();
+  choke.connect(out);
+  chokeGroup(ctx).add(t, t + OPEN_HAT_DECAY + 0.02, choke);
+  return hat(ctx, choke, t, OPEN_HAT_DECAY, 2.6 * velocity);
+}
+
+/* ---- Tom ---- */
+
+/** Low tom: a sine dropping from ~150 Hz to ~95 Hz, with a soft stick attack. */
+export function tom(ctx: BaseAudioContext, out: AudioNode, t: number, velocity = 1): AudioScheduledSourceNode[] {
+  const decay = 0.45;
+  const body = ctx.createOscillator();
+  body.type = 'sine';
+  body.frequency.setValueAtTime(150, t);
+  body.frequency.exponentialRampToValueAtTime(100, t + 0.08);
+  body.frequency.exponentialRampToValueAtTime(92, t + decay);
+  const amp = ctx.createGain();
+  amp.gain.setValueAtTime(0.0001, t);
+  amp.gain.exponentialRampToValueAtTime(0.75 * velocity, t + 0.004);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+  body.connect(amp).connect(out);
+
+  const stick = ctx.createBufferSource();
+  stick.buffer = noiseBuffer(ctx);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 2500;
+  const stickAmp = ctx.createGain();
+  stickAmp.gain.setValueAtTime(0.25 * velocity, t);
+  stickAmp.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+  stick.connect(lp).connect(stickAmp).connect(out);
+
+  body.start(t);
+  body.stop(t + decay + 0.05);
+  stick.start(t, 0.8);
+  stick.stop(t + 0.04);
+  return [body, stick];
+}
+
 export type Voice = (ctx: BaseAudioContext, out: AudioNode, t: number, velocity?: number) => AudioScheduledSourceNode[];
 
-/** Voice for each track row. Rows without one yet are silent. */
-export const TRACK_VOICES: readonly (Voice | null)[] = [kick, snare, clap, null, null, null];
+/** Voice for each track row, top to bottom. */
+export const TRACK_VOICES: readonly Voice[] = [kick, snare, clap, closedHat, openHat, tom];

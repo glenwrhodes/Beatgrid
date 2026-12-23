@@ -20,7 +20,9 @@ export class AudioEngine implements Engine {
     if (!this.ctx) {
       const ctx = new AudioContext({ latencyHint: 'interactive' });
       const master = ctx.createGain();
-      master.gain.value = 0.8;
+      // All six voices at once reach ~2.1 raw; this plus the limiter keeps
+      // a full step under full scale.
+      master.gain.value = 0.7;
       // A fast limiter so stacked hits don't clip.
       const limiter = ctx.createDynamicsCompressor();
       limiter.threshold.value = -3;

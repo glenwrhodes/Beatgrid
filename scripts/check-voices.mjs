@@ -1,5 +1,5 @@
-// Step 4a check: snare and clap voices, measured from offline renders of the
-// real voice code, then a kick/snare/clap beat played live.
+// Step 4 check: snare, clap, hats (with the choke) and tom, measured from
+// offline renders of the real voice code, then a six-row beat played live.
 import { expectEqual, run, shotPath } from './harness.mjs';
 
 function expect(cond, label) {
@@ -60,15 +60,64 @@ await run(async ({ open }) => {
       return { lo: Math.sqrt(lo / x.length), hi: Math.sqrt(hi / x.length) };
     };
 
+    /** Several hits in one render: [[voice, time], ...], times relative to 0.01. */
+    const renderHits = async (hits) => {
+      const ctx = new OfflineAudioContext(1, sr, sr);
+      for (const [voice, time] of hits) voice(ctx, ctx.destination, 0.01 + time);
+      return (await ctx.startRendering()).getChannelData(0);
+    };
+    const rms = (d, a, b) => {
+      const x = d.subarray(at(a), at(b));
+      return Math.sqrt(x.reduce((m, v) => m + v * v, 0) / x.length);
+    };
+    const maxDiff = (p, q, a, b) => {
+      let m = 0;
+      for (let i = at(a); i < at(b); i++) m = Math.max(m, Math.abs(p[i] - q[i]));
+      return m;
+    };
+
     const sn = await render(V.snare);
     const cp = await render(V.clap);
     const cp2 = await render(V.clap);
-    const mix = await (async () => {
-      const ctx = new OfflineAudioContext(1, sr, sr);
-      for (const v of [V.kick, V.snare, V.clap]) v(ctx, ctx.destination, 0.01);
-      return (await ctx.startRendering()).getChannelData(0);
-    })();
+    const mix = await renderHits([[V.kick, 0], [V.snare, 0], [V.clap, 0]]);
+
+    const ch = await render(V.closedHat);
+    const oh = await render(V.openHat);
+    const choked = await renderHits([[V.openHat, 0], [V.closedHat, 0.1]]);
+    const sameStep = await renderHits([[V.closedHat, 0], [V.openHat, 0]]);
+    const twoOpen = await renderHits([[V.openHat, 0], [V.openHat, 0.1]]);
+    const secondOpenOnly = await renderHits([[V.openHat, 0.1]]);
+    const lt = await render(V.tom);
+    const all = await renderHits(V.TRACK_VOICES.map((v) => [v, 0]));
+
     return {
+      hats: {
+        closed: {
+          before: peak(ch, -0.01, -0.0002),
+          peak: peak(ch),
+          bright: crossingsPerSec(ch, 0, 0.04),
+          tail: peak(ch, 0.1),
+        },
+        open: {
+          peak: peak(oh),
+          // Level 0.2–0.3 s in, relative to its own attack, in dB.
+          ringDb: 20 * Math.log10(rms(oh, 0.2, 0.3) / rms(oh, 0.002, 0.05)),
+          closedRingDb: 20 * Math.log10(Math.max(1e-9, rms(ch, 0.2, 0.3)) / rms(ch, 0.002, 0.05)),
+          tail: peak(oh, 0.85),
+        },
+        // Level 0.2–0.3 s in, after the closed hat itself has finished.
+        chokedRatio: rms(choked, 0.2, 0.3) / rms(oh, 0.2, 0.3),
+        sameStepRatio: rms(sameStep, 0.2, 0.3) / rms(oh, 0.2, 0.3),
+        openChokesOpen: maxDiff(twoOpen, secondOpenOnly, 0.11, 0.95),
+      },
+      tom: {
+        before: peak(lt, -0.01, -0.0002),
+        peak: peak(lt),
+        early: crossingsPerSec(lt, 0.005, 0.04) / 2,
+        late: crossingsPerSec(lt, 0.15, 0.35) / 2,
+        tail: peak(lt, 0.5),
+      },
+      allPeak: peak(all),
       voices: V.TRACK_VOICES.map((v) => (v ? v.name : null)),
       snare: {
         before: peak(sn, -0.01, -0.0002),
@@ -90,8 +139,10 @@ await run(async ({ open }) => {
   });
   console.log('snare:', fmt(m.snare));
   console.log('clap: ', fmt(m.clap));
+  console.log('hats: ', fmt(m.hats));
+  console.log('tom:  ', fmt(m.tom));
 
-  expectEqual(m.voices, ['kick', 'snare', 'clap', null, null, null], 'kick, snare and clap rows have voices; the rest wait for step 4b');
+  expectEqual(m.voices, ['kick', 'snare', 'clap', 'closedHat', 'openHat', 'tom'], 'all six rows have a voice');
 
   expect(m.snare.before === 0, 'snare is silent before its start');
   expect(m.snare.peak > 0.3 && m.snare.peak < 0.95, 'snare level sits under full scale');
@@ -107,11 +158,33 @@ await run(async ({ open }) => {
   expect(m.clap.repeatable, 'clap renders the same every time (export will match)');
   console.log(`raw kick+snare+clap peak ${m.mixPeak.toFixed(2)} (master gain and limiter tame it live)`);
 
-  /* ---- Live: a beat with all three ---- */
+  const { closed, open: openHat } = m.hats;
+  expect(closed.before === 0, 'closed hat is silent before its start');
+  expect(closed.peak > 0.15 && closed.peak < 0.95, 'closed hat level sits under full scale');
+  expect(closed.bright > 8000, 'closed hat is bright and metallic');
+  expect(closed.tail < 0.002, 'closed hat is short (gone by 0.1 s)');
+  expect(openHat.peak > 0.15 && openHat.peak < 0.95, 'open hat level sits under full scale');
+  expect(openHat.ringDb > -25, `open hat is still ringing at 0.2–0.3 s (${openHat.ringDb.toFixed(1)} dB)`);
+  expect(openHat.closedRingDb < -100, 'closed hat is silent by then');
+  expect(openHat.tail < 0.002, 'open hat has died away by 0.85 s');
+  expect(m.hats.chokedRatio < 0.01, `closed hat cuts off a ringing open hat (left: ${(m.hats.chokedRatio * 100).toFixed(2)}%)`);
+  expect(m.hats.sameStepRatio > 0.95, 'an open hat on the same step as a closed hat still rings');
+  expect(m.hats.openChokesOpen < 1e-4, 'a new open hat cuts off the previous one');
+
+  expect(m.tom.before === 0, 'tom is silent before its start');
+  expect(m.tom.peak > 0.3 && m.tom.peak < 0.95, 'tom level sits under full scale');
+  expect(m.tom.early > 110 && m.tom.late > 85 && m.tom.late < 105, 'tom drops in pitch, sitting above the kick');
+  expect(m.tom.tail < 0.002, 'tom has died away by 0.5 s');
+  console.log(`raw all-six peak ${m.allPeak.toFixed(2)}`);
+
+  /* ---- Live: a beat on all six rows ---- */
   const beat = {
     0: [0, 6, 8, 10],
     1: [4, 12],
     2: [12, 15],
+    3: [0, 2, 4, 8, 10, 12],
+    4: [6, 14],
+    5: [11, 13],
   };
   for (const [t, steps] of Object.entries(beat)) {
     for (const s of steps) {
@@ -120,8 +193,8 @@ await run(async ({ open }) => {
     }
   }
   expectEqual(
-    (await page.evaluate(() => window.beatgrid.getPatternStrings())).slice(0, 3),
-    ['x.....x.x.x.....', '....x.......x...', '............x..x'],
+    await page.evaluate(() => window.beatgrid.getPatternStrings()),
+    ['x.....x.x.x.....', '....x.......x...', '............x..x', 'x.x.x...x.x.x...', '......x.......x.', '...........x.x..'],
     'beat programmed by clicking pads',
   );
   const b = await page.evaluate(() => window.beatgrid.buttonCenter('play'));
@@ -141,8 +214,8 @@ await run(async ({ open }) => {
   const stats = await page.evaluate(() => window.beatgrid.getStats());
   await page.keyboard.press('Space');
   console.log('triggers per track:', stats.triggers.join(' '));
-  expect(stats.triggers[0] >= 8 && stats.triggers[1] >= 4 && stats.triggers[2] >= 4, 'kick, snare and clap all played over two bars');
+  expect(stats.triggers.every((n) => n >= 4), 'all six rows played over two bars');
   expect(peak > 0.3 && peak <= 1, `live output is loud and unclipped (peak ${peak.toFixed(2)})`);
-  expect(shot, 'screenshot taken on step 13 (kick-free, snare + clap)');
+  expect(shot, 'screenshot taken on step 13 (snare, clap and closed hat)');
 });
 console.log('voices check passed');

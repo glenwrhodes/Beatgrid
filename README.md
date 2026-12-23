@@ -21,7 +21,7 @@ Then open http://localhost:5173.
 | `npm run shot` | Headless screenshot to `shots/panel.png` using the installed Chrome |
 | `npm run check:grid` | Headless check: clicks pads with the mouse and reads the pattern back |
 | `npm run check:play` | Headless check: kick sound, Play/Stop, running light, capture mode |
-| `npm run check:voices` | Headless check: snare and clap measured from offline renders, then a live kick/snare/clap beat |
+| `npm run check:voices` | Headless check: every voice and the hi-hat choke measured from offline renders, then a live six-row beat |
 
 Play and stop with the buttons or the space bar.
 
