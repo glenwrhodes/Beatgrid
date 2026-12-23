@@ -13,6 +13,8 @@ import {
   GRID_W,
   GRID_X,
   hitButton,
+  hitPatternButton,
+  patternButtonRect,
   hitPad,
   padRect,
   PANEL_H,
@@ -127,5 +129,28 @@ describe('pad grid', () => {
     expect(last.x + last.w).toBe(GRID_X + GRID_W);
     expect(last.x + last.w).toBeLessThan(PANEL_W - CHEEK_W - 30);
     expect(last.y + last.h).toBeLessThan(PANEL_H - 60);
+  });
+});
+
+describe('pattern buttons', () => {
+  it('hits each of A–D at its centre and misses the gaps', () => {
+    for (let i = 0; i < 4; i++) {
+      const r = patternButtonRect(i);
+      expect(hitPatternButton(r.x + r.w / 2, r.y + r.h / 2)).toBe(i);
+    }
+    const a = patternButtonRect(0);
+    expect(hitPatternButton(a.x + a.w + 3, a.y + 10)).toBeNull();
+  });
+
+  it('sits between the swing knob and the transport without touching either', () => {
+    const swingRight = KNOBS.swing.cx + KNOB_R + 50; // knob, scale and its "75%"
+    const d = patternButtonRect(3);
+    expect(patternButtonRect(0).x).toBeGreaterThan(swingRight);
+    expect(d.x + d.w).toBeLessThan(BUTTONS.play.x - 40);
+    for (let i = 0; i < 4; i++) {
+      const r = patternButtonRect(i);
+      expect(hitButton(r.x + r.w / 2, r.y + r.h / 2)).toBeNull();
+      expect(hitKnob(r.x + r.w / 2, r.y + r.h / 2)).toBeNull();
+    }
   });
 });

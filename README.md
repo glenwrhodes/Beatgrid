@@ -25,6 +25,7 @@ Then open http://localhost:5173.
 | `npm run check:tempo` | Headless check: tempo knob by mouse, the display, exact step timing across a tempo change |
 | `npm run check:swing` | Headless check: swing knob by mouse, exact swung step times, live straight-to-shuffle measured from the scheduled audio times |
 | `npm run check:debug` | Headless check: D toggles the debug view, off-beat ticks slide right as the swing knob turns, waveforms drawn, capture mode |
+| `npm run check:patterns` | Headless check: a beat in A, B empty, edits in B, back to A by key and button with the beat intact, keys 1–4 |
 
 The headless checks run Chrome with `--disable-gpu`: headless Chrome's emulated GPU stalls the page for up to a second when the canvas redraws outside a frame, which would make the scheduler skip steps. Set `CHROME_ARGS` to override.
 
@@ -32,6 +33,10 @@ Play and stop with the buttons or the space bar. Drag a knob up or down (Shift f
 
 - **Tempo:** 60–200 BPM, starts at 120.
 - **Swing:** 50% (straight) to 75% (heavy shuffle), starts at 50%. Every second 16th is pushed later: at S% the first 16th of each pair takes S% of the pair's time. The display shows the swing while you turn it, then goes back to BPM.
+
+## Patterns
+
+Four patterns, **A** to **D**, each with its own steps. Click a pattern key (or press **1**–**4**) to show that pattern on the grid and edit it; the other patterns keep their steps. The selected key stays pushed in with its LED lit, and a small orange dot under a letter means that pattern has steps in it. Playback plays the pattern on the grid. (Number keys are used instead of A–D because D opens the debug view.)
 
 ## Debug view
 
@@ -52,7 +57,7 @@ The page exposes `window.beatgrid` for headless scripts:
 
 - `mode`: `'audio'`, or `'capture'` with `?capture=1`
 - `tracks`, `steps`: the six voices and the step count (16)
-- `getPattern()`: `pattern[track][step]` as booleans
+- `getPattern()`: `pattern[track][step]` as booleans, for the pattern on the grid
 - `getPatternStrings()`: one string per track, e.g. `"x...x...x...x..."`
 - `padCenter(track, step)`, `padBounds(track, step)`: where a pad is, in viewport CSS pixels, ready for `page.mouse.click(x, y)`
 - `buttonCenter('play' | 'stop')`, `buttonBounds(...)`: the same for the transport buttons
@@ -68,6 +73,10 @@ The page exposes `window.beatgrid` for headless scripts:
 - `knobCenter(id)`, `knobBounds(id)` for `'tempo'` and `'swing'`: the knobs, for dragging with the mouse (up increases; tempo 2 px per BPM, swing 4 px per %)
 - `getDebug()`, `setDebug(on)`, `waveformsReady()`: the debug view
 - `getTimingTicks()`: the timing strip as drawn — per step its offset in ms and the viewport x of its tick and grid line, plus `source` (`'scheduled'` or `'predicted'`)
+- `patternNames`: `['A', 'B', 'C', 'D']`
+- `getSelectedPattern()`, `selectPattern(slot)`: the pattern on the grid, by letter; `selectPattern` takes a letter or an index 0–3, like pressing its key
+- `getBankStrings()`: every pattern as strings, keyed by letter
+- `patternButtonCenter(slot)`, `patternButtonBounds(slot)`: where a pattern key is, for clicking it with the mouse
 - `getStats()` also reports scheduler health: `skippedSteps`, `lateSteps`, and the longest gap between scheduler ticks on the audio clock (`maxTickGap`) and the page clock (`maxTickGapPage`)
 
 © 2026 Tiny Moosh Games Inc.

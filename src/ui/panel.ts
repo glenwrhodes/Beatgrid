@@ -1,3 +1,4 @@
+import { PATTERN_COUNT, PATTERN_NAMES } from '../core/bank';
 import { STEPS, TRACKS, type Pattern } from '../core/pattern';
 import { KNOB_SWEEP, knobAngle, MAX_BPM, MIN_BPM } from '../core/tempo';
 import { MAX_SWING, MIN_SWING } from '../core/timing';
@@ -18,6 +19,7 @@ import {
   GRID_Y,
   labelRect,
   padRect,
+  patternButtonRect,
   PANEL_H,
   PANEL_W,
   stepLedCenter,
@@ -51,6 +53,12 @@ export interface PanelView {
   activeKnob: KnobId | null;
   /** The debug overlay, or null when it is off. */
   debug: DebugView | null;
+  /** Pattern slot on the grid (0 = A). */
+  selectedPattern: number;
+  /** Pattern button under the pointer, or null. */
+  hoverPattern: number | null;
+  /** Per slot: does it have any steps in it. */
+  patternsUsed: readonly boolean[];
 }
 
 export interface DebugView {
@@ -418,8 +426,8 @@ function transportLabels(g: CanvasRenderingContext2D): void {
   g.fillText('TRANSPORT  ·  SPACE', (play.x + stop.x + stop.w) / 2, play.y - 14);
 }
 
-function button(g: CanvasRenderingContext2D, id: ButtonId, pressed: boolean, hover: boolean, lit: boolean): void {
-  const base = BUTTONS[id];
+/** A cream plastic key with its shadow. Returns where its face is drawn (lower when pressed). */
+function keyBody(g: CanvasRenderingContext2D, base: Rect, pressed: boolean, hover: boolean): Rect {
   const sink = pressed ? 2 : 0;
   const r: Rect = { x: base.x, y: base.y + sink, w: base.w, h: base.h };
 
@@ -443,6 +451,11 @@ function button(g: CanvasRenderingContext2D, id: ButtonId, pressed: boolean, hov
   g.strokeStyle = 'rgba(0,0,0,0.5)';
   g.lineWidth = 1;
   g.stroke();
+  return r;
+}
+
+function button(g: CanvasRenderingContext2D, id: ButtonId, pressed: boolean, hover: boolean, lit: boolean): void {
+  const r = keyBody(g, BUTTONS[id], pressed, hover);
 
   // Icon.
   const cx = r.x + r.w / 2;
@@ -460,6 +473,34 @@ function button(g: CanvasRenderingContext2D, id: ButtonId, pressed: boolean, hov
   g.fill();
 
   if (id === 'play') led(g, r.x + 13, r.y + 12, 3.6, lit ? 1 : 0, 'green');
+}
+
+/* ---- Pattern buttons A–D ---- */
+
+function patternLabels(g: CanvasRenderingContext2D): void {
+  const a = patternButtonRect(0);
+  const d = patternButtonRect(PATTERN_COUNT - 1);
+  smallLabel(g, 'PATTERN  ·  1–4', (a.x + d.x + d.w) / 2, a.y - 21);
+}
+
+/**
+ * One pattern key. The selected one stays pushed in with its LED lit; a
+ * small dot under the letter shows a slot that has steps in it.
+ */
+function patternButton(g: CanvasRenderingContext2D, slot: number, selected: boolean, hover: boolean, hasSteps: boolean): void {
+  const r = keyBody(g, patternButtonRect(slot), selected, hover);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '800 20px "Arial Black", "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = '#26282b';
+  g.fillText(PATTERN_NAMES[slot], r.x + r.w / 2 + 4, r.y + r.h / 2 + 2);
+  led(g, r.x + 11, r.y + 11, 3.4, selected ? 1 : 0, 'red');
+  if (hasSteps) {
+    g.fillStyle = '#e8641c';
+    g.beginPath();
+    g.arc(r.x + r.w / 2 + 4, r.y + r.h - 7, 2, 0, Math.PI * 2);
+    g.fill();
+  }
 }
 
 /* ---- Tempo display and knob ---- */
@@ -631,6 +672,7 @@ export function drawStatic(g: CanvasRenderingContext2D): void {
   gridChrome(g);
   for (let t = 0; t < TRACKS.length; t++) trackLabel(g, t);
   transportLabels(g);
+  patternLabels(g);
   tempoChrome(g);
 
   // Corner screws on the metal face.
@@ -658,6 +700,9 @@ export function drawDynamic(g: CanvasRenderingContext2D, view: PanelView): void 
   }
   button(g, 'play', view.playing, view.hoverButton === 'play', view.playing);
   button(g, 'stop', view.pressed === 'stop', view.hoverButton === 'stop', false);
+  for (let i = 0; i < PATTERN_COUNT; i++) {
+    patternButton(g, i, view.selectedPattern === i, view.hoverPattern === i, view.patternsUsed[i] ?? false);
+  }
   display(g, view.displayShows === 'swing' ? view.swing : view.bpm, view.displayShows);
   const tk = KNOBS.tempo;
   knob(g, tk.cx, tk.cy, knobAngle(view.bpm, MIN_BPM, MAX_BPM), view.activeKnob === 'tempo');

@@ -1,8 +1,9 @@
+import { PATTERN_NAMES, slotOf, type Bank } from './core/bank';
 import { patternToStrings, STEPS, TRACKS, type Pattern } from './core/pattern';
 import { MAX_BPM, MIN_BPM } from './core/tempo';
 import { MAX_SWING, MIN_SWING, swingDelay } from './core/timing';
 import type { Transport } from './transport';
-import { BUTTONS, knobBounds, padRect, PANEL_W, stepX, type ButtonId, type KnobId, type Rect } from './ui/layout';
+import { BUTTONS, knobBounds, padRect, patternButtonRect, PANEL_W, stepX, type ButtonId, type KnobId, type Rect } from './ui/layout';
 import type { DebugView } from './ui/panel';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -81,6 +82,17 @@ export interface BeatgridHook {
    */
   knobBounds(id: KnobId): Box;
   knobCenter(id: KnobId): { x: number; y: number };
+  /** Pattern slot names, in button order: ['A', 'B', 'C', 'D']. */
+  patternNames: string[];
+  /** Slot on the grid, as its letter. `getPattern()` and `getPatternStrings()` read this one. */
+  getSelectedPattern(): string;
+  /** Put a slot on the grid by letter ('A'..'D') or index (0..3), like pressing its button; returns the letter now shown. */
+  selectPattern(slot: string | number): string;
+  /** Every slot's pattern as strings, keyed by letter. */
+  getBankStrings(): Record<string, string[]>;
+  /** Where a pattern button is (by letter or index), for clicking it with the mouse. */
+  patternButtonBounds(slot: string | number): Box;
+  patternButtonCenter(slot: string | number): { x: number; y: number };
 }
 
 declare global {
@@ -91,6 +103,9 @@ declare global {
 
 export interface HookDeps {
   getPattern: () => Pattern;
+  getBank: () => Bank;
+  /** Select by index; returns the index now selected. */
+  selectPattern: (slot: number) => number;
   transport: Transport;
   engine: { mode: 'audio' | 'capture'; triggers: number[]; contextState: string; peak(): number };
   play: () => Promise<void>;
@@ -104,6 +119,13 @@ export interface HookDeps {
   setDebug: (on: boolean) => boolean;
   debugView: () => DebugView;
   waveformsReady: () => boolean;
+}
+
+/** A slot given as a letter or an index; throws for anything that isn't A–D / 0–3. */
+function toSlot(slot: string | number): number {
+  const i = typeof slot === 'number' ? slot : slotOf(slot);
+  if (!Number.isInteger(i) || i < 0 || i >= PATTERN_NAMES.length) throw new RangeError(`no pattern slot ${slot}`);
+  return i;
 }
 
 export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
@@ -172,5 +194,12 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
     },
     knobBounds: (id) => toViewport(knobBounds(id)),
     knobCenter: (id) => center(toViewport(knobBounds(id))),
+    patternNames: [...PATTERN_NAMES],
+    getSelectedPattern: () => PATTERN_NAMES[deps.getBank().selected],
+    selectPattern: (slot) => PATTERN_NAMES[deps.selectPattern(toSlot(slot))],
+    getBankStrings: () =>
+      Object.fromEntries(deps.getBank().patterns.map((p, i) => [PATTERN_NAMES[i], patternToStrings(p)])),
+    patternButtonBounds: (slot) => toViewport(patternButtonRect(toSlot(slot))),
+    patternButtonCenter: (slot) => center(toViewport(patternButtonRect(toSlot(slot)))),
   };
 }

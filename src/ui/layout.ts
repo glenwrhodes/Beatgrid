@@ -85,6 +85,31 @@ export function hitButton(x: number, y: number): ButtonId | null {
   return null;
 }
 
+/* ---- Pattern buttons A–D, top middle ---- */
+
+export const PATTERN_BUTTON_W = 52;
+export const PATTERN_BUTTON_H = 44;
+export const PATTERN_BUTTON_GAP = 8;
+/** Left edge of A: in the gap between the swing knob and the transport, leaving room on the right. */
+export const PATTERN_X = 540;
+/** Vertically centred on the transport buttons. */
+export const PATTERN_Y = 134 + (BUTTON_H - PATTERN_BUTTON_H) / 2;
+
+export function patternButtonRect(slot: number): Rect {
+  return {
+    x: PATTERN_X + slot * (PATTERN_BUTTON_W + PATTERN_BUTTON_GAP),
+    y: PATTERN_Y,
+    w: PATTERN_BUTTON_W,
+    h: PATTERN_BUTTON_H,
+  };
+}
+
+/** Which pattern button (0 = A .. 3 = D) is under a point, or null. */
+export function hitPatternButton(x: number, y: number, count = 4): number | null {
+  for (let i = 0; i < count; i++) if (contains(patternButtonRect(i), x, y)) return i;
+  return null;
+}
+
 /* ---- Tempo display and knobs, top left ---- */
 
 /** The red seven-segment BPM window. */

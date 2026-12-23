@@ -1,7 +1,8 @@
 import { AudioEngine, CaptureEngine } from './audio/engine';
 import { renderWaveforms, type Waveform } from './audio/waveforms';
 import { cursorPosition, measuredOffsets, predictedOffsets } from './core/debug';
-import { emptyPattern, toggleStep, type Pattern } from './core/pattern';
+import { currentPattern, emptyBank, PATTERN_COUNT, selectPattern, setCurrentPattern, type Bank } from './core/bank';
+import { countSteps, toggleStep, type Pattern } from './core/pattern';
 import { clampKnob, dragKnobValue, SWING_KNOB, TEMPO_KNOB, type KnobSpec } from './core/tempo';
 import { DEFAULT_BPM, DEFAULT_SWING, stepDuration } from './core/timing';
 import { installHook } from './hook';
@@ -11,6 +12,7 @@ import {
   hitButton,
   hitKnob,
   hitPad,
+  hitPatternButton,
   PANEL_H,
   PANEL_W,
   type ButtonId,
@@ -30,13 +32,17 @@ const ctx = canvas.getContext('2d')!;
 /** Cached layer for everything that never changes, at device resolution. */
 const staticLayer = document.createElement('canvas');
 
-let pattern: Pattern = emptyPattern();
+/** Patterns A–D and the one on the grid. */
+let bank: Bank = emptyBank();
+/** The pattern on the grid. */
+const pattern = (): Pattern => currentPattern(bank);
 let bpm = DEFAULT_BPM;
 let swing = DEFAULT_SWING;
 let hover: PadHit | null = null;
 let hoverButton: ButtonId | null = null;
 let pressed: ButtonId | null = null;
 let hoverKnob: KnobId | null = null;
+let hoverPattern: number | null = null;
 /** Knob being dragged: where the drag began, in screen pixels, and the value then. */
 let drag: { id: KnobId; pointerId: number; startY: number; startValue: number } | null = null;
 /** Debug view: timing strip and waveform pictures. D toggles it; ?debug=1 starts with it on. */
@@ -103,6 +109,15 @@ function setSwing(value: number): number {
   return swing;
 }
 
+/** Show pattern slot `slot` (0 = A) on the grid. Each slot keeps its own steps. */
+function selectSlot(slot: number): number {
+  if (Number.isInteger(slot) && slot >= 0 && slot < PATTERN_COUNT) {
+    bank = selectPattern(bank, slot);
+    render();
+  }
+  return bank.selected;
+}
+
 const KNOB_CONTROLS: Record<KnobId, { spec: KnobSpec; get: () => number; set: (v: number) => number }> = {
   tempo: { spec: TEMPO_KNOB, get: () => bpm, set: setTempo },
   swing: { spec: SWING_KNOB, get: () => swing, set: setSwing },
@@ -111,7 +126,7 @@ const KNOB_CONTROLS: Record<KnobId, { spec: KnobSpec; get: () => number; set: (v
 const engine = capture ? new CaptureEngine() : new AudioEngine();
 const transport = new Transport(
   engine,
-  () => pattern,
+  pattern,
   () => bpm,
   // In capture mode step 1 lands on the very frame Play is pressed.
   { startDelay: capture ? 0 : 0.05, getSwing: () => swing },
@@ -135,7 +150,7 @@ function render(): void {
   panelTransform(ctx, canvas);
   const showSwing = displayShows() === 'swing';
   drawDynamic(ctx, {
-    pattern,
+    pattern: pattern(),
     hover,
     hoverButton,
     pressed,
@@ -147,6 +162,9 @@ function render(): void {
     displayShows: showSwing ? 'swing' : 'tempo',
     activeKnob: drag?.id ?? hoverKnob,
     debug: debug ? debugView() : null,
+    selectedPattern: bank.selected,
+    hoverPattern,
+    patternsUsed: bank.patterns.map((p) => countSteps(p) > 0),
   });
 }
 
@@ -231,9 +249,14 @@ canvas.addEventListener('pointerdown', (e) => {
     render();
     return;
   }
+  const slot = hitPatternButton(x, y);
+  if (slot !== null) {
+    selectSlot(slot);
+    return;
+  }
   const hit = hitPad(x, y);
   if (!hit) return;
-  pattern = toggleStep(pattern, hit.track, hit.step);
+  bank = setCurrentPattern(bank, toggleStep(pattern(), hit.track, hit.step));
   render();
 });
 
@@ -265,20 +288,23 @@ canvas.addEventListener('pointermove', (e) => {
   const hit = hitPad(x, y);
   const btn = hitButton(x, y);
   const knobId = hitKnob(x, y);
-  canvas.style.cursor = knobId ? 'ns-resize' : hit || btn ? 'pointer' : 'default';
-  if (!samePad(hit, hover) || btn !== hoverButton || knobId !== hoverKnob) {
+  const slot = hitPatternButton(x, y);
+  canvas.style.cursor = knobId ? 'ns-resize' : hit || btn || slot !== null ? 'pointer' : 'default';
+  if (!samePad(hit, hover) || btn !== hoverButton || knobId !== hoverKnob || slot !== hoverPattern) {
     hover = hit;
     hoverButton = btn;
     hoverKnob = knobId;
+    hoverPattern = slot;
     render();
   }
 });
 
 canvas.addEventListener('pointerleave', () => {
-  if (hover || hoverButton || hoverKnob) {
+  if (hover || hoverButton || hoverKnob || hoverPattern !== null) {
     hover = null;
     hoverButton = null;
     hoverKnob = null;
+    hoverPattern = null;
     render();
   }
 });
@@ -312,12 +338,18 @@ window.addEventListener('keydown', (e) => {
     else void play();
   } else if (e.code === 'KeyD') {
     setDebug(!debug);
+  } else {
+    // 1–4 (top row or keypad) pick pattern A–D. Not A–D: D is the debug view.
+    const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
+    if (m) selectSlot(Number(m[1]) - 1);
   }
 });
 
 window.addEventListener('resize', resize);
 installHook(canvas, {
-  getPattern: () => pattern,
+  getPattern: pattern,
+  getBank: () => bank,
+  selectPattern: selectSlot,
   transport,
   engine,
   play,
