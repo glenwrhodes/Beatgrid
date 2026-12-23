@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   BUTTONS,
   CHEEK_W,
+  DIGIT_PITCH,
+  DISPLAY,
+  hitKnob,
+  KNOB_R,
+  KNOBS,
   fitPanel,
   GRID_COLS,
   GRID_ROWS,
@@ -71,6 +76,17 @@ describe('pad grid', () => {
       expect(b.y + b.h).toBeLessThan(padRect(0, 0).y - 60);
     }
     expect(hitButton(BUTTONS.play.x + BUTTONS.play.w + 4, BUTTONS.play.y + 10)).toBeNull();
+  });
+
+  it('finds the tempo knob and keeps it clear of the display, buttons and grid', () => {
+    const k = KNOBS.tempo;
+    expect(hitKnob(k.cx, k.cy)).toBe('tempo');
+    expect(hitKnob(k.cx + KNOB_R + 20, k.cy)).toBeNull();
+    expect(k.cx - KNOB_R).toBeGreaterThan(DISPLAY.x + DISPLAY.w + 10);
+    expect(hitButton(k.cx, k.cy)).toBeNull();
+    expect(hitPad(k.cx, k.cy)).toBeNull();
+    expect(k.cy + KNOB_R).toBeLessThan(padRect(0, 0).y - 60);
+    expect(DISPLAY.w).toBeGreaterThanOrEqual(3 * DIGIT_PITCH);
   });
 
   it('fits on the metal face', () => {

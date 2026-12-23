@@ -85,6 +85,35 @@ export function hitButton(x: number, y: number): ButtonId | null {
   return null;
 }
 
+/* ---- Tempo display and knobs, top left ---- */
+
+/** The red seven-segment BPM window. */
+export const DISPLAY: Rect = { x: GRID_X - 148, y: 134, w: 156, h: 58 };
+export const DIGIT_W = 30;
+export const DIGIT_H = 40;
+export const DIGIT_PITCH = 42;
+
+export type KnobId = 'tempo';
+export const KNOB_R = 27;
+
+export const KNOBS: Record<KnobId, { cx: number; cy: number }> = {
+  tempo: { cx: DISPLAY.x + DISPLAY.w + 70, cy: DISPLAY.y + DISPLAY.h / 2 },
+};
+
+/** Which knob is under a point (with a little slack around the edge). */
+export function hitKnob(x: number, y: number): KnobId | null {
+  for (const id of Object.keys(KNOBS) as KnobId[]) {
+    const k = KNOBS[id];
+    if (Math.hypot(x - k.cx, y - k.cy) <= KNOB_R + 6) return id;
+  }
+  return null;
+}
+
+export function knobBounds(id: KnobId): Rect {
+  const k = KNOBS[id];
+  return { x: k.cx - KNOB_R, y: k.cy - KNOB_R, w: KNOB_R * 2, h: KNOB_R * 2 };
+}
+
 export interface Fit {
   /** CSS pixel size of the canvas element. */
   cssWidth: number;

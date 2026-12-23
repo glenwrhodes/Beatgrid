@@ -1,9 +1,20 @@
 import { AudioEngine, CaptureEngine } from './audio/engine';
 import { emptyPattern, toggleStep, type Pattern } from './core/pattern';
+import { clampBpm, dragTempo } from './core/tempo';
 import { DEFAULT_BPM } from './core/timing';
 import { installHook } from './hook';
 import { Transport } from './transport';
-import { fitPanel, hitButton, hitPad, PANEL_H, PANEL_W, type ButtonId, type PadHit } from './ui/layout';
+import {
+  fitPanel,
+  hitButton,
+  hitKnob,
+  hitPad,
+  PANEL_H,
+  PANEL_W,
+  type ButtonId,
+  type KnobId,
+  type PadHit,
+} from './ui/layout';
 import { drawDynamic, drawStatic } from './ui/panel';
 
 const capture = new URLSearchParams(location.search).get('capture') === '1';
@@ -18,6 +29,19 @@ let bpm = DEFAULT_BPM;
 let hover: PadHit | null = null;
 let hoverButton: ButtonId | null = null;
 let pressed: ButtonId | null = null;
+let hoverKnob: KnobId | null = null;
+/** Knob being dragged: where the drag began, in screen pixels, and the value then. */
+let drag: { id: KnobId; pointerId: number; startY: number; startValue: number } | null = null;
+
+/** Set the tempo (clamped to 60–200 whole BPM). The scheduler reads it for every new step. */
+function setTempo(value: number): number {
+  const next = clampBpm(value, bpm);
+  if (next !== bpm) {
+    bpm = next;
+    render();
+  }
+  return bpm;
+}
 
 const engine = capture ? new CaptureEngine() : new AudioEngine();
 const transport = new Transport(
@@ -48,6 +72,8 @@ function render(): void {
     playing: transport.playing,
     playhead: transport.playhead(),
     flashes: transport.flashes(),
+    bpm,
+    activeKnob: drag?.id ?? hoverKnob,
   });
 }
 
@@ -115,6 +141,15 @@ function samePad(a: PadHit | null, b: PadHit | null): boolean {
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   const { x, y } = toPanel(e);
+  const knobId = hitKnob(x, y);
+  if (knobId) {
+    // Drag up/down to turn; the pointer is captured so the drag keeps going off the knob.
+    drag = { id: knobId, pointerId: e.pointerId, startY: e.clientY, startValue: bpm };
+    canvas.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    render();
+    return;
+  }
   const btn = hitButton(x, y);
   if (btn) {
     pressed = btn;
@@ -129,31 +164,70 @@ canvas.addEventListener('pointerdown', (e) => {
   render();
 });
 
-window.addEventListener('pointerup', () => {
+function endDrag(e: PointerEvent): void {
+  if (drag && e.pointerId === drag.pointerId) {
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    drag = null;
+    render();
+  }
+}
+
+window.addEventListener('pointerup', (e) => {
+  endDrag(e);
   if (pressed) {
     pressed = null;
     render();
   }
 });
+canvas.addEventListener('pointercancel', endDrag);
 
 canvas.addEventListener('pointermove', (e) => {
+  if (drag && e.pointerId === drag.pointerId) {
+    setTempo(dragTempo(drag.startValue, e.clientY - drag.startY, e.shiftKey));
+    return;
+  }
   const { x, y } = toPanel(e);
   const hit = hitPad(x, y);
   const btn = hitButton(x, y);
-  canvas.style.cursor = hit || btn ? 'pointer' : 'default';
-  if (!samePad(hit, hover) || btn !== hoverButton) {
+  const knobId = hitKnob(x, y);
+  canvas.style.cursor = knobId ? 'ns-resize' : hit || btn ? 'pointer' : 'default';
+  if (!samePad(hit, hover) || btn !== hoverButton || knobId !== hoverKnob) {
     hover = hit;
     hoverButton = btn;
+    hoverKnob = knobId;
     render();
   }
 });
 
 canvas.addEventListener('pointerleave', () => {
-  if (hover || hoverButton) {
+  if (hover || hoverButton || hoverKnob) {
     hover = null;
     hoverButton = null;
+    hoverKnob = null;
     render();
   }
+});
+
+// Mouse wheel over the knob nudges the tempo one BPM per notch.
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    const box = canvas.getBoundingClientRect();
+    const x = ((e.clientX - box.left) * PANEL_W) / box.width;
+    const y = ((e.clientY - box.top) * PANEL_H) / box.height;
+    if (hitKnob(x, y) !== 'tempo' || e.deltaY === 0) return;
+    e.preventDefault();
+    setTempo(bpm + (e.deltaY < 0 ? 1 : -1));
+  },
+  { passive: false },
+);
+
+// Double-click the knob to go back to 120 BPM.
+canvas.addEventListener('dblclick', (e) => {
+  const box = canvas.getBoundingClientRect();
+  const x = ((e.clientX - box.left) * PANEL_W) / box.width;
+  const y = ((e.clientY - box.top) * PANEL_H) / box.height;
+  if (hitKnob(x, y) === 'tempo') setTempo(DEFAULT_BPM);
 });
 
 window.addEventListener('keydown', (e) => {
@@ -170,5 +244,7 @@ installHook(canvas, {
   engine,
   play,
   stop,
+  getTempo: () => bpm,
+  setTempo,
 });
 resize();

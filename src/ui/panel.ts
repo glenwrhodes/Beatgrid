@@ -1,7 +1,16 @@
 import { STEPS, TRACKS, type Pattern } from '../core/pattern';
+import { KNOB_SWEEP, knobAngle, MAX_BPM, MIN_BPM } from '../core/tempo';
+import { displayText, drawDigit, segmentsFor, type DigitStyle } from './sevenSegment';
 import {
   BUTTONS,
   CHEEK_W,
+  DIGIT_H,
+  DIGIT_PITCH,
+  DIGIT_W,
+  DISPLAY,
+  KNOB_R,
+  KNOBS,
+  type KnobId,
   GRID_H,
   GRID_W,
   GRID_X,
@@ -28,6 +37,9 @@ export interface PanelView {
   playhead: number;
   /** Hit flash per pad (track * 16 + step), 0..1. */
   flashes: Float32Array;
+  bpm: number;
+  /** Knob under the pointer or being dragged. */
+  activeKnob: KnobId | null;
 }
 
 const FACE_X = CHEEK_W;
@@ -418,6 +430,138 @@ function button(g: CanvasRenderingContext2D, id: ButtonId, pressed: boolean, hov
   if (id === 'play') led(g, r.x + 13, r.y + 12, 3.6, lit ? 1 : 0, 'green');
 }
 
+/* ---- Tempo display and knob ---- */
+
+const DIGIT_STYLE: DigitStyle = {
+  w: DIGIT_W,
+  h: DIGIT_H,
+  t: 6,
+  slant: 4,
+  on: '#ff3b1f',
+  off: 'rgba(255,50,25,0.09)',
+  glow: 'rgba(255,50,20,0.9)',
+};
+
+function smallLabel(g: CanvasRenderingContext2D, text: string, x: number, y: number, strong = false): void {
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = strong ? '800 11px "Helvetica Neue", Arial, sans-serif' : '700 10px "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = strong ? '#3a3d41' : '#5c6066';
+  g.fillText(text, x, y);
+}
+
+/** Static part: the display's black window, the knob's scale and the labels. */
+function tempoChrome(g: CanvasRenderingContext2D): void {
+  const d = DISPLAY;
+  // Bezel and dark window.
+  roundRect(g, { x: d.x - 4, y: d.y - 4, w: d.w + 8, h: d.h + 8 }, 8);
+  g.fillStyle = '#26282b';
+  g.fill();
+  roundRect(g, d, 5);
+  const win = g.createLinearGradient(0, d.y, 0, d.y + d.h);
+  win.addColorStop(0, '#0b0302');
+  win.addColorStop(1, '#1a0705');
+  g.fillStyle = win;
+  g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.8)';
+  g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.35)';
+  g.fillRect(d.x - 2, d.y + d.h + 5, d.w + 4, 1);
+  smallLabel(g, 'TEMPO  ·  BPM', d.x + d.w / 2, d.y - 14);
+
+  // Knob scale: ticks round the sweep, min and max printed at the ends.
+  const k = KNOBS.tempo;
+  g.strokeStyle = '#4a4d51';
+  g.lineWidth = 1.5;
+  for (let i = 0; i <= 10; i++) {
+    const a = -KNOB_SWEEP + (i / 10) * 2 * KNOB_SWEEP;
+    const r0 = KNOB_R + 5;
+    const r1 = KNOB_R + (i % 5 === 0 ? 11 : 8);
+    g.beginPath();
+    g.moveTo(k.cx + Math.sin(a) * r0, k.cy - Math.cos(a) * r0);
+    g.lineTo(k.cx + Math.sin(a) * r1, k.cy - Math.cos(a) * r1);
+    g.stroke();
+  }
+  g.font = '700 9px "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = '#5c6066';
+  g.textBaseline = 'middle';
+  const end = KNOB_R + 17;
+  g.textAlign = 'right';
+  g.fillText(String(MIN_BPM), k.cx + Math.sin(-KNOB_SWEEP) * end + 4, k.cy - Math.cos(-KNOB_SWEEP) * end + 4);
+  g.textAlign = 'left';
+  g.fillText(String(MAX_BPM), k.cx + Math.sin(KNOB_SWEEP) * end - 4, k.cy - Math.cos(KNOB_SWEEP) * end + 4);
+  smallLabel(g, 'TEMPO', k.cx, d.y + d.h + 16, true);
+}
+
+function tempoDisplay(g: CanvasRenderingContext2D, bpm: number): void {
+  const d = DISPLAY;
+  const text = displayText(bpm, 3);
+  const total = 2 * DIGIT_PITCH + DIGIT_W;
+  const x0 = d.x + (d.w - total) / 2 - DIGIT_STYLE.slant / 2;
+  const y0 = d.y + (d.h - DIGIT_H) / 2;
+  for (let i = 0; i < text.length; i++) drawDigit(g, x0 + i * DIGIT_PITCH, y0, segmentsFor(text[i]), DIGIT_STYLE);
+  // Glass reflection over the digits.
+  g.save();
+  roundRect(g, d, 5);
+  g.clip();
+  const glass = g.createLinearGradient(0, d.y, 0, d.y + d.h);
+  glass.addColorStop(0, 'rgba(255,255,255,0.10)');
+  glass.addColorStop(0.45, 'rgba(255,255,255,0.03)');
+  glass.addColorStop(0.46, 'rgba(255,255,255,0)');
+  g.fillStyle = glass;
+  g.fillRect(d.x, d.y, d.w, d.h);
+  g.restore();
+}
+
+/** A rotary knob: knurled skirt, grey cap, orange pointer. `angle` 0 = up. */
+function knob(g: CanvasRenderingContext2D, cx: number, cy: number, angle: number, active: boolean): void {
+  const R = KNOB_R;
+  // Shadow.
+  g.beginPath();
+  g.arc(cx + 1, cy + 4, R + 1, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(0,0,0,0.35)';
+  g.fill();
+  // Skirt.
+  g.beginPath();
+  g.arc(cx, cy, R, 0, Math.PI * 2);
+  const skirt = g.createLinearGradient(0, cy - R, 0, cy + R);
+  skirt.addColorStop(0, '#3b3d40');
+  skirt.addColorStop(1, '#141516');
+  g.fillStyle = skirt;
+  g.fill();
+  // Knurling turns with the knob.
+  g.strokeStyle = 'rgba(255,255,255,0.10)';
+  g.lineWidth = 1;
+  for (let i = 0; i < 30; i++) {
+    const a = angle + (i / 30) * Math.PI * 2;
+    g.beginPath();
+    g.moveTo(cx + Math.sin(a) * (R - 5), cy - Math.cos(a) * (R - 5));
+    g.lineTo(cx + Math.sin(a) * (R - 1), cy - Math.cos(a) * (R - 1));
+    g.stroke();
+  }
+  // Cap.
+  const cr = R * 0.7;
+  g.beginPath();
+  g.arc(cx, cy, cr, 0, Math.PI * 2);
+  const cap = g.createRadialGradient(cx - cr * 0.4, cy - cr * 0.5, 1, cx, cy, cr);
+  cap.addColorStop(0, active ? '#8a8e93' : '#7a7e83');
+  cap.addColorStop(0.6, '#45484c');
+  cap.addColorStop(1, '#2b2d30');
+  g.fillStyle = cap;
+  g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.6)';
+  g.stroke();
+  // Pointer.
+  g.strokeStyle = '#ff7a2e';
+  g.lineWidth = 3;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(cx + Math.sin(angle) * cr * 0.25, cy - Math.cos(angle) * cr * 0.25);
+  g.lineTo(cx + Math.sin(angle) * (R - 3), cy - Math.cos(angle) * (R - 3));
+  g.stroke();
+  g.lineCap = 'butt';
+}
+
 /** Everything that never changes: drawn once into a cached layer. */
 export function drawStatic(g: CanvasRenderingContext2D): void {
   faceTexture ??= brushedMetal();
@@ -446,6 +590,7 @@ export function drawStatic(g: CanvasRenderingContext2D): void {
   gridChrome(g);
   for (let t = 0; t < TRACKS.length; t++) trackLabel(g, t);
   transportLabels(g);
+  tempoChrome(g);
 
   // Corner screws on the metal face.
   const sx = [FACE_X + 20, FACE_X + FACE_W - 20];
@@ -472,4 +617,7 @@ export function drawDynamic(g: CanvasRenderingContext2D, view: PanelView): void 
   }
   button(g, 'play', view.playing, view.hoverButton === 'play', view.playing);
   button(g, 'stop', view.pressed === 'stop', view.hoverButton === 'stop', false);
+  tempoDisplay(g, view.bpm);
+  const tk = KNOBS.tempo;
+  knob(g, tk.cx, tk.cy, knobAngle(view.bpm, MIN_BPM, MAX_BPM), view.activeKnob === 'tempo');
 }

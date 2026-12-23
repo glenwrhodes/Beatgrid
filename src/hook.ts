@@ -1,6 +1,7 @@
 import { patternToStrings, STEPS, TRACKS, type Pattern } from './core/pattern';
+import { MAX_BPM, MIN_BPM } from './core/tempo';
 import type { Transport } from './transport';
-import { BUTTONS, padRect, PANEL_W, type ButtonId, type Rect } from './ui/layout';
+import { BUTTONS, knobBounds, padRect, PANEL_W, type ButtonId, type KnobId, type Rect } from './ui/layout';
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -34,6 +35,14 @@ export interface BeatgridHook {
   getStats(): { triggers: number[]; audio: string };
   /** Loudest output sample in the last ~45 ms (0..1). Always 0 in capture mode. */
   getOutputPeak(): number;
+  /** Tempo range: whole BPM from min to max. */
+  tempoRange: { min: number; max: number };
+  getTempo(): number;
+  /** Set the tempo (clamped and rounded); returns the tempo now in use. Takes effect from the next step. */
+  setTempo(bpm: number): number;
+  /** Tempo knob position, for dragging it with the mouse (drag up = faster, 2 px per BPM). */
+  knobBounds(id: KnobId): Box;
+  knobCenter(id: KnobId): { x: number; y: number };
 }
 
 declare global {
@@ -48,6 +57,8 @@ export interface HookDeps {
   engine: { mode: 'audio' | 'capture'; triggers: number[]; contextState: string; peak(): number };
   play: () => Promise<void>;
   stop: () => void;
+  getTempo: () => number;
+  setTempo: (bpm: number) => number;
 }
 
 export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
@@ -78,5 +89,10 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
     },
     getStats: () => ({ triggers: [...engine.triggers], audio: engine.contextState }),
     getOutputPeak: () => engine.peak(),
+    tempoRange: { min: MIN_BPM, max: MAX_BPM },
+    getTempo: deps.getTempo,
+    setTempo: deps.setTempo,
+    knobBounds: (id) => toViewport(knobBounds(id)),
+    knobCenter: (id) => center(toViewport(knobBounds(id))),
   };
 }

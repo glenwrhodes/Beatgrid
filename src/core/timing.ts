@@ -22,6 +22,8 @@ export interface StepEvent {
 export class StepSequencer {
   private nextStep = 0;
   private nextTime = 0;
+  /** Start time of the last step returned, or null before the first. */
+  private lastTime: number | null = null;
   private running = false;
 
   constructor(readonly steps: number = STEPS) {}
@@ -33,6 +35,7 @@ export class StepSequencer {
   start(time: number): void {
     this.nextStep = 0;
     this.nextTime = time;
+    this.lastTime = null;
     this.running = true;
   }
 
@@ -43,6 +46,10 @@ export class StepSequencer {
   advance(now: number, until: number, bpm: number): StepEvent[] {
     if (!this.running) return [];
     const dur = stepDuration(bpm);
+    // The next step's start is worked out from the tempo in force now, not
+    // the tempo when the previous step was scheduled, so a tempo change
+    // takes effect from the very next step.
+    if (this.lastTime !== null) this.nextTime = this.lastTime + dur;
     // If the clock jumped past whole steps (a throttled timer, a recorder
     // stepping time), skip to the step that contains `now` rather than
     // returning a burst of stale steps.
@@ -54,6 +61,7 @@ export class StepSequencer {
     const out: StepEvent[] = [];
     while (this.nextTime < until) {
       out.push({ step: this.nextStep, time: this.nextTime });
+      this.lastTime = this.nextTime;
       this.nextStep = (this.nextStep + 1) % this.steps;
       this.nextTime += dur;
     }

@@ -37,6 +37,15 @@ describe('StepSequencer', () => {
     expect(late.map((e) => e.step)).toEqual([8]);
   });
 
+  it('times the next step from the tempo in force when it is scheduled', () => {
+    const seq = new StepSequencer();
+    seq.start(0);
+    expect(seq.advance(0, 0.1, 120)).toEqual([{ step: 0, time: 0 }]);
+    // Tempo raised to 200 before step 2 is scheduled: it comes 75 ms after step 1, not 125.
+    expect(seq.advance(0.05, 0.15, 200)).toEqual([{ step: 1, time: 0.075 }]);
+    expect(seq.advance(0.1, 0.2, 200)).toEqual([{ step: 2, time: 0.15 }]);
+  });
+
   it('returns nothing when stopped', () => {
     const seq = new StepSequencer();
     expect(seq.advance(0, 1, 120)).toEqual([]);

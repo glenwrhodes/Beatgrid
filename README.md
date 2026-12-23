@@ -22,8 +22,9 @@ Then open http://localhost:5173.
 | `npm run check:grid` | Headless check: clicks pads with the mouse and reads the pattern back |
 | `npm run check:play` | Headless check: kick sound, Play/Stop, running light, capture mode |
 | `npm run check:voices` | Headless check: every voice and the hi-hat choke measured from offline renders, then a live six-row beat |
+| `npm run check:tempo` | Headless check: tempo knob by mouse, the display, exact step timing across a tempo change |
 
-Play and stop with the buttons or the space bar.
+Play and stop with the buttons or the space bar. Drag the tempo knob up or down (Shift for fine steps), use the mouse wheel over it for one BPM at a time, or double-click it to go back to 120. The range is 60–200 BPM.
 
 ## Capture mode
 
@@ -43,5 +44,7 @@ The page exposes `window.beatgrid` for headless scripts:
 - `getPlayhead()`: step under the running light (0–15), or -1 when stopped
 - `getStats()`: trigger count per track and the AudioContext state
 - `getOutputPeak()`: loudest output sample in the last ~45 ms
+- `getTempo()`, `setTempo(bpm)`, `tempoRange`: the tempo; `setTempo` rounds, clamps to 60–200 and returns the value used
+- `knobCenter('tempo')`, `knobBounds('tempo')`: the knob, for dragging it with the mouse (up is faster, 2 px per BPM)
 
 © 2026 Tiny Moosh Games Inc.

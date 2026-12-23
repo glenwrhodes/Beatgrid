@@ -87,6 +87,30 @@ describe('Transport', () => {
     expect(tr.playhead()).toBe(0);
   });
 
+  it('changes tempo mid-bar without a gap, a doubled hit or a jump', async () => {
+    const e = new FakeEngine();
+    const every = patternFromStrings(['xxxx xxxx xxxx xxxx', ...Array(5).fill('.... .... .... ....')]);
+    let bpm = 120;
+    const tr = new Transport(e, () => every, () => bpm, { startDelay: 0 });
+    await tr.play();
+    runFor(e, tr, 0.61); // into step 5 at 120 BPM
+    bpm = 200;
+    runFor(e, tr, 0.6);
+    bpm = 90;
+    runFor(e, tr, 0.8);
+    const times = e.hits.map((h) => h.time);
+    const gaps = times.slice(1).map((t, i) => +(t - times[i]).toFixed(6));
+    const allowed = [0.125, 0.075, 60 / 90 / 4].map((d) => +d.toFixed(6));
+    // Every gap is exactly one step at one of the three tempos: never zero
+    // (a doubled hit), never a step and a half (a hiccup), never two steps.
+    expect(gaps.every((g) => allowed.includes(g))).toBe(true);
+    // Each tempo was actually used, in order.
+    const firstAt = (g: number) => gaps.indexOf(+g.toFixed(6));
+    expect(firstAt(0.125)).toBe(0);
+    expect(firstAt(0.075)).toBeGreaterThan(firstAt(0.125));
+    expect(firstAt(60 / 90 / 4)).toBeGreaterThan(firstAt(0.075));
+  });
+
   it('does not sound steps that are already late', async () => {
     const e = new FakeEngine();
     const tr = new Transport(e, () => beat, () => 120, { startDelay: 0 });
