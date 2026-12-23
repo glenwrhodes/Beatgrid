@@ -28,6 +28,7 @@ Then open http://localhost:5173.
 | `npm run check:patterns` | Headless check: a beat in A, B empty, edits in B, back to A by key and button with the beat intact, keys 1–4 |
 | `npm run check:cue` | Headless check: a key pressed while playing cues its pattern, blinks in time, and takes over at the bar line; records the real output and checks the new pattern is heard on the one (saves `shots/cue-recording.wav`) |
 | `npm run check:chain` | Headless check: CHAIN write mode, letters building up A A B C in the chain window, Backspace, 16-entry limit, CLR, debug strip under the chain row |
+| `npm run check:chain-play` | Headless check: a chain of A A B C plays bar by bar with the cell lit and the grid following; records the real output and tells the bars apart by their hits and brightness (saves `shots/chain-recording.wav`) |
 | `npm run check:copy` | Headless check: COPY then a letter; copy A into C, change C, A unchanged; keyboard, cancelling, copying while playing |
 
 The headless checks run Chrome with `--disable-gpu`: headless Chrome's emulated GPU stalls the page for up to a second when the canvas redraws outside a frame, which would make the scheduler skip steps. Set `CHROME_ARGS` to override.
@@ -47,7 +48,9 @@ While playing, pressing another pattern key **cues** it: the current pattern pla
 
 ## Pattern chain
 
-The red window under the grid holds the **chain**: up to 16 patterns in play order, one cell under each step column, with B and D shown as **b** and **d** the way seven-segment displays draw them. Press **CHAIN** to turn on write mode (its LED lights and the caption over the letters says ADD TO CHAIN): each pattern key (or 1–4) then adds that letter to the end of the chain, and a cursor marks the next free cell. In write mode the letters don't select or cue anything. **Backspace** removes the last entry, **CLR** empties the chain, and **CHAIN** again or **Esc** leaves write mode. COPY and CHAIN cancel each other. Playback doesn't follow the chain yet.
+The red window under the grid holds the **chain**: up to 16 patterns in play order, one cell under each step column, with B and D shown as **b** and **d** the way seven-segment displays draw them. Press **CHAIN** to turn on write mode (its LED lights and the caption over the letters says ADD TO CHAIN): each pattern key (or 1–4) then adds that letter to the end of the chain, and a cursor marks the next free cell. In write mode the letters don't select or cue anything. **Backspace** removes the last entry, **CLR** empties the chain, and **CHAIN** again or **Esc** leaves write mode. COPY and CHAIN cancel each other.
+
+**Playing a chain:** when the chain isn't empty, Play starts at its first cell and each bar plays the next one, looping back to the start after the last. The cell being heard glows, and the grid and the pattern keys show its pattern, changing as the running light reaches step 1. While a chain plays, the chain decides every bar, so pattern keys don't cue anything (in write mode they still add to the chain). Changes to the chain while playing count from the next bar line. CLR while playing leaves the current pattern playing, with cueing back as normal. Stop leaves the grid on the pattern last heard; Play starts the chain from the top again. With an empty chain, playback works as before.
 
 All sound goes through a limiter whose built-in look-ahead delays everything by about 6 ms. It is the same for every sound, so the timing between hits is unchanged.
 
@@ -83,7 +86,7 @@ The page exposes `window.beatgrid` for headless scripts:
 - `getSwing()`, `setSwing(percent)`, `swingRange`: the swing; `setSwing` rounds, clamps to 50–75 and returns the value used
 - `swingDelay(step, swing?, bpm?)`: how late a step starts, in seconds, by the app's own swing rule
 - `getDisplay()`: what the red display shows, `{ shows: 'tempo' | 'swing', value }`
-- `getScheduledSteps()`: the last ~32 scheduled steps with their start times on the audio (or capture) clock, swing included, the pattern letter each was played from, and the tracks sent to the engine
+- `getScheduledSteps()`: the last ~32 scheduled steps with their start times on the audio (or capture) clock, swing included, the pattern letter each was played from, the tracks sent to the engine, and the chain cell its bar came from (`chainCell`, or `null`)
 - `knobCenter(id)`, `knobBounds(id)` for `'tempo'` and `'swing'`: the knobs, for dragging with the mouse (up increases; tempo 2 px per BPM, swing 4 px per %)
 - `getDebug()`, `setDebug(on)`, `waveformsReady()`: the debug view
 - `getTimingTicks()`: the timing strip as drawn — per step its offset in ms and the viewport x of its tick and grid line, plus `source` (`'scheduled'` or `'predicted'`)
@@ -93,6 +96,7 @@ The page exposes `window.beatgrid` for headless scripts:
 - `getCuedPattern()`: the letter waiting for the bar line, or `null`
 - `getPatternKeys()`: per key `{ name, selected, cued, led }`, as drawn this frame
 - `getChain()`: the chain as letters, e.g. `"AABC"`; `getChainCells()`: the 16 cells as shown (a letter, `'_'` for the cursor, `''` empty)
+- `getChainPosition()`: the chain cell (0–15) being heard, lit in the window; `null` when no chain is playing
 - `getChainWrite()`, `pressChain()`, `pressClear()`: write mode, CHAIN and CLR; `chainKeyCenter('chain' | 'clr')`, `chainKeyBounds(...)`, `chainCellBounds(i)` for the mouse
 - `pressCopy()`, `getCopyArmed()`: the COPY key (arms, or cancels); `copyButtonCenter()`, `copyButtonBounds()` for clicking it
 - `getBankStrings()`: every pattern as strings, keyed by letter

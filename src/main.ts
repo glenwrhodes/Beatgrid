@@ -58,7 +58,7 @@ let hoverPattern: number | null = null;
 let hoverCopy = false;
 /** COPY was pressed: the next letter receives the pattern on the grid. */
 let copyArmed = false;
-/** The pattern chain (slots in play order). Shown under the grid; playback follows it from step 7b. */
+/** The pattern chain (slots in play order). When it isn't empty, playback follows it bar by bar. */
 let chain: Chain = [];
 /** CHAIN pressed: letter presses add to the chain instead of selecting. */
 let chainWrite = false;
@@ -199,7 +199,7 @@ const transport = new Transport(
   (slot) => bank.patterns[slot],
   () => bpm,
   // In capture mode step 1 lands on the very frame Play is pressed.
-  { startDelay: capture ? 0 : 0.05, getSwing: () => swing, getStartSlot: () => bank.selected },
+  { startDelay: capture ? 0 : 0.05, getSwing: () => swing, getStartSlot: () => bank.selected, getChain: () => chain },
 );
 
 /* ---- Drawing ---- */
@@ -242,6 +242,7 @@ function render(): void {
     chainWrite,
     hoverChainKey,
     pressedChainKey,
+    chainCurrent: transport.shownChainPos(),
   });
 }
 
@@ -471,6 +472,7 @@ installHook(canvas, {
   getCopyArmed: () => copyArmed,
   getChain: () => chain,
   getChainWrite: () => chainWrite,
+  getChainPosition: () => transport.shownChainPos(),
   pressChain,
   pressClear,
   getCuedSlot: () => transport.cuedSlot(),

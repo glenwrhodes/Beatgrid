@@ -77,6 +77,8 @@ export interface PanelView {
   hoverChainKey: ChainKeyId | null;
   /** Chain key held down by the mouse. */
   pressedChainKey: ChainKeyId | null;
+  /** Chain cell of the bar being heard (lit), or null when no chain is playing. */
+  chainCurrent: number | null;
 }
 
 export interface DebugView {
@@ -589,9 +591,23 @@ function chainChrome(g: CanvasRenderingContext2D): void {
   }
 }
 
-/** One cell: a pattern letter, the write cursor, or unlit segments. */
-function chainCell(g: CanvasRenderingContext2D, i: number, cell: ChainCell): void {
+/** One cell: a pattern letter, the write cursor, or unlit segments. The playing cell glows. */
+function chainCell(g: CanvasRenderingContext2D, i: number, cell: ChainCell, current: boolean): void {
   const r = chainCellRect(i);
+  if (current) {
+    g.save();
+    roundRect(g, { x: r.x + 4, y: r.y, w: r.w - 8, h: r.h }, 4);
+    const glow = g.createRadialGradient(r.x + r.w / 2, r.y + r.h / 2, 1, r.x + r.w / 2, r.y + r.h / 2, r.w * 0.6);
+    glow.addColorStop(0, 'rgba(255,80,30,0.42)');
+    glow.addColorStop(1, 'rgba(255,80,30,0.10)');
+    g.fillStyle = glow;
+    g.fill();
+    g.shadowColor = 'rgba(255,70,20,0.9)';
+    g.shadowBlur = 6;
+    g.fillStyle = '#ff6a2a';
+    g.fillRect(r.x + 9, r.y + r.h - 2, r.w - 18, 2);
+    g.restore();
+  }
   const ch = cell.slot !== null ? SEGMENT_LETTER['ABCD'[cell.slot]] : cell.cursor ? '_' : ' ';
   const x = r.x + (r.w - CHAIN_DIGIT.w) / 2 - CHAIN_DIGIT.slant / 2;
   const y = r.y + (r.h - CHAIN_DIGIT.h) / 2;
@@ -611,7 +627,7 @@ function chainKey(g: CanvasRenderingContext2D, id: ChainKeyId, down: boolean, ho
 }
 
 function drawChain(g: CanvasRenderingContext2D, view: PanelView): void {
-  for (let i = 0; i < view.chainCells.length; i++) chainCell(g, i, view.chainCells[i]);
+  for (let i = 0; i < view.chainCells.length; i++) chainCell(g, i, view.chainCells[i], view.chainCurrent === i);
   chainKey(g, 'chain', view.chainWrite, view.hoverChainKey === 'chain');
   chainKey(g, 'clr', view.pressedChainKey === 'clr', view.hoverChainKey === 'clr');
   // Glass reflection over the cells.

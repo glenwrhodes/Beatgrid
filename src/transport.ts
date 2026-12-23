@@ -26,6 +26,12 @@ export interface TransportOptions {
   getSwing?: () => number;
   /** Pattern slot the first bar plays when Play is pressed (default 0). */
   getStartSlot?: () => number;
+  /**
+   * The pattern chain (slots in play order), read at every bar line. When it
+   * isn't empty each bar plays its next cell, looping; when empty, the
+   * selected or cued pattern plays.
+   */
+  getChain?: () => readonly number[];
 }
 
 /** A scheduled step as the hook reports it. */
@@ -36,6 +42,8 @@ export interface ScheduledStep {
   slot: number;
   /** Tracks sent to the engine for it. */
   tracks: readonly number[];
+  /** Chain cell its bar came from, or null without a chain. */
+  chainPos: number | null;
 }
 
 export class Transport {
@@ -46,6 +54,9 @@ export class Transport {
   private readonly startDelay: number;
   private readonly getSwing: () => number;
   private readonly getStartSlot: () => number;
+  private readonly getChain: () => readonly number[];
+  /** Chain cell of the bar being scheduled now, or null (no chain, or before the first bar). */
+  private chainPos: number | null = null;
   /** Slot of the bar being scheduled now. */
   private barSlot = 0;
   /** Slot waiting for the next bar line, or null. */
@@ -65,6 +76,7 @@ export class Transport {
     this.startDelay = opts.startDelay ?? 0.05;
     this.getSwing = opts.getSwing ?? (() => DEFAULT_SWING);
     this.getStartSlot = opts.getStartSlot ?? (() => 0);
+    this.getChain = opts.getChain ?? (() => []);
   }
 
   /**
@@ -75,8 +87,16 @@ export class Transport {
    */
   cuePattern(slot: number): boolean {
     if (this.state !== 'playing') return false;
+    // While a chain plays, the chain decides every bar: nothing to cue.
+    if (this.getChain().length > 0) return true;
     this.cue = slot === this.barSlot ? null : slot;
     return true;
+  }
+
+  /** Chain cell of the bar under the running light, or null (stopped, or no chain playing). */
+  shownChainPos(): number | null {
+    if (this.state !== 'playing') return null;
+    return stepAt(this.fired, this.engine.displayNow())?.chainPos ?? null;
   }
 
   /** Slot of the step under the running light, or null when stopped or before the first step. */
@@ -92,6 +112,8 @@ export class Transport {
   cuedSlot(): number | null {
     if (this.state !== 'playing') return null;
     if (this.cue !== null) return this.cue;
+    // A chain's next bar is not a cue: don't blink it in the moment between scheduling and hearing it.
+    if (this.getChain().length > 0) return null;
     const shown = this.shownSlot();
     const last = this.fired.at(-1)?.slot ?? null;
     return shown !== null && last !== null && last !== shown ? last : null;
@@ -116,7 +138,9 @@ export class Transport {
 
   /** The most recently scheduled steps and their start times on the engine clock. */
   scheduledSteps(): ScheduledStep[] {
-    return this.fired.slice(-32).map((f) => ({ step: f.step, time: f.time, slot: f.slot ?? 0, tracks: [...f.tracks] }));
+    return this.fired
+      .slice(-32)
+      .map((f) => ({ step: f.step, time: f.time, slot: f.slot ?? 0, tracks: [...f.tracks], chainPos: f.chainPos ?? null }));
   }
 
   get playing(): boolean {
@@ -132,6 +156,7 @@ export class Transport {
     this.fired = [];
     this.lastTick = null;
     this.cue = null;
+    this.chainPos = null;
     this.barSlot = this.getStartSlot();
     this.seq.start(this.engine.now() + this.startDelay);
     this.tick();
@@ -163,22 +188,39 @@ export class Transport {
     this.lastTick = now;
     this.lastTickPage = pageNow;
     for (const ev of this.seq.advance(now, now + this.lookahead, this.getBpm(), this.getSwing())) {
-      // A cued pattern takes over on the first step of a bar, never mid-bar.
-      if (ev.step === 0 && this.cue !== null) {
-        this.barSlot = this.cue;
-        this.cue = null;
-      }
+      if (ev.step === 0) this.startBar();
       const pattern = this.getPattern(this.barSlot);
       const tracks: number[] = [];
       for (let t = 0; t < TRACK_COUNT; t++) if (pattern[t][ev.step]) tracks.push(t);
       // A step that is already late still moves the light, but is not sounded.
       if (ev.time >= now - 0.01) for (const t of tracks) this.engine.trigger(t, ev.time);
       else this.late++;
-      this.fired.push({ step: ev.step, time: ev.time, tracks, slot: this.barSlot });
+      this.fired.push({ step: ev.step, time: ev.time, tracks, slot: this.barSlot, chainPos: this.chainPos });
     }
     // Keep only the recent past for drawing.
     const keepFrom = now - 1;
     if (this.fired.length > 64) this.fired = this.fired.filter((f) => f.time >= keepFrom);
+  }
+
+  /**
+   * A bar line: decide which pattern the new bar plays. With a chain, its
+   * next cell (the first cell on the first bar), looping at the end; the
+   * chain is read now, so edits made while playing count from the next bar.
+   * Without one, a cued pattern takes over, or the current one carries on.
+   */
+  private startBar(): void {
+    const chain = this.getChain();
+    if (chain.length > 0) {
+      this.chainPos = this.chainPos === null ? 0 : (this.chainPos + 1) % chain.length;
+      this.barSlot = chain[this.chainPos];
+      this.cue = null;
+      return;
+    }
+    this.chainPos = null;
+    if (this.cue !== null) {
+      this.barSlot = this.cue;
+      this.cue = null;
+    }
   }
 
   /** Step under the running light, or -1 when stopped. */

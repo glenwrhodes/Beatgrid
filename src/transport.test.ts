@@ -206,4 +206,82 @@ describe('Transport', () => {
       expect(tr.shownSlot()).toBe(1);
     });
   });
+
+  describe('chain playback', () => {
+    const row = (track: number, steps: string) =>
+      patternFromStrings(Array.from({ length: 6 }, (_, t) => (t === track ? steps : '.... .... .... ....')));
+    // A = kick quarters, B = clap 8ths, C = closed hat 16ths, D = tom on 1.
+    const bank = [row(0, 'x... x... x... x...'), row(2, 'x.x. x.x. x.x. x.x.'), row(3, 'xxxx xxxx xxxx xxxx'), row(5, 'x... .... .... ....')];
+    /** Which tracks played in each 2-second bar (120 BPM), as one letter per bar. */
+    function barsHeard(e: FakeEngine, bars: number): string {
+      const name = ['A', '?', 'B', 'C', '?', 'D'];
+      return Array.from({ length: bars }, (_, b) => {
+        const tracks = new Set(e.hits.filter((h) => h.time - 10 >= b * 2 - 1e-9 && h.time - 10 < (b + 1) * 2 - 1e-9).map((h) => h.track));
+        return tracks.size === 1 ? name[[...tracks][0]] : `(${[...tracks].join(',')})`;
+      }).join(' ');
+    }
+
+    it('plays A A B C, one bar each, then starts over', async () => {
+      const e = new FakeEngine();
+      const tr = new Transport(e, (s) => bank[s], () => 120, { startDelay: 0, getChain: () => [0, 0, 1, 2] });
+      await tr.play();
+      runFor(e, tr, 2 * 6 - 0.2);
+      expect(barsHeard(e, 6)).toBe('A A B C A A');
+      // Each bar is a whole pattern: 4 kicks, 8 claps, 16 hats.
+      const count = (track: number, bar: number) => e.hits.filter((h) => h.track === track && Math.floor(h.time - 10 + 1e-9) >> 1 === bar).length;
+      expect([count(0, 0), count(0, 1), count(2, 2), count(3, 3), count(0, 4)]).toEqual([4, 4, 8, 16, 4]);
+    });
+
+    it('shows the cell and pattern of the bar being heard', async () => {
+      const e = new FakeEngine();
+      const tr = new Transport(e, (s) => bank[s], () => 120, { startDelay: 0, getChain: () => [0, 0, 1, 2] });
+      await tr.play();
+      const seen: string[] = [];
+      runFor(e, tr, 1); // sample in the middle of each bar
+      for (let bar = 0; bar < 5; bar++) {
+        seen.push(`${tr.shownChainPos()}${'ABCD'[tr.shownSlot()!]}`);
+        runFor(e, tr, 2);
+      }
+      expect(seen).toEqual(['0A', '1A', '2B', '3C', '0A']);
+      expect(tr.cuedSlot()).toBeNull();
+    });
+
+    it('starts from the first cell whatever pattern is selected', async () => {
+      const e = new FakeEngine();
+      const tr = new Transport(e, (s) => bank[s], () => 120, { startDelay: 0, getChain: () => [2, 1], getStartSlot: () => 3 });
+      await tr.play();
+      runFor(e, tr, 4 - 0.2);
+      expect(barsHeard(e, 2)).toBe('C B');
+    });
+
+    it('reads chain edits at the next bar line; an emptied chain leaves the last pattern playing', async () => {
+      const e = new FakeEngine();
+      let chain = [0, 1];
+      const tr = new Transport(e, (s) => bank[s], () => 120, { startDelay: 0, getChain: () => chain });
+      await tr.play();
+      runFor(e, tr, 1); // mid bar 1 (A)
+      chain = [0, 1, 3]; // add D
+      runFor(e, tr, 5.8);
+      chain = []; // CLR during bar 4 (A)
+      runFor(e, tr, 4);
+      expect(barsHeard(e, 6)).toBe('A B D A A A');
+      expect(tr.shownChainPos()).toBeNull();
+    });
+
+    it('ignores pattern keys while the chain plays, and cues again once it is cleared', async () => {
+      const e = new FakeEngine();
+      let chain = [0];
+      const tr = new Transport(e, (s) => bank[s], () => 120, { startDelay: 0, getChain: () => chain });
+      await tr.play();
+      runFor(e, tr, 0.5);
+      expect(tr.cuePattern(1)).toBe(true); // handled (ignored)
+      expect(tr.cuedSlot()).toBeNull();
+      runFor(e, tr, 2);
+      chain = [];
+      tr.cuePattern(1);
+      expect(tr.cuedSlot()).toBe(1);
+      runFor(e, tr, 2);
+      expect(barsHeard(e, 3)).toBe('A A B');
+    });
+  });
 });

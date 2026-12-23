@@ -7,6 +7,8 @@ export interface FiredStep {
   tracks: readonly number[];
   /** Pattern slot the step was played from (0 = A). */
   slot?: number;
+  /** Chain cell the step's bar came from, or null when no chain was playing. */
+  chainPos?: number | null;
 }
 
 /** How long a pad flash takes to fade, in seconds. */

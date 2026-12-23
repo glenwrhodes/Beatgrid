@@ -74,7 +74,7 @@ export interface BeatgridHook {
    * The last ~32 scheduled steps: start time on the audio (or capture) clock,
    * swing included, the pattern letter it was played from, and the tracks sent to the engine.
    */
-  getScheduledSteps(): { step: number; time: number; pattern: string; tracks: number[] }[];
+  getScheduledSteps(): { step: number; time: number; pattern: string; tracks: number[]; chainCell: number | null }[];
   /** Debug view (D key or ?debug=1): timing strip under the grid, waveform beside each row. */
   getDebug(): boolean;
   setDebug(on: boolean): boolean;
@@ -129,6 +129,8 @@ export interface BeatgridHook {
   getChainCells(): string[];
   /** Write mode: while on, pattern keys add to the chain instead of selecting. */
   getChainWrite(): boolean;
+  /** Chain cell (0–15) of the bar under the running light, lit in the window; null when no chain is playing. */
+  getChainPosition(): number | null;
   /** Press CHAIN (toggles write mode); returns whether write mode is on. */
   pressChain(): boolean;
   /** Press CLR: empties the chain. */
@@ -156,6 +158,7 @@ export interface HookDeps {
   getCopyArmed: () => boolean;
   getChain: () => Chain;
   getChainWrite: () => boolean;
+  getChainPosition: () => number | null;
   pressChain: () => boolean;
   pressClear: () => void;
   getCuedSlot: () => number | null;
@@ -240,7 +243,13 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
     swingDelay: (step, sw = deps.getSwing(), bpm = deps.getTempo()) => swingDelay(step, bpm, sw),
     getDisplay: deps.getDisplay,
     getScheduledSteps: () =>
-      transport.scheduledSteps().map((s) => ({ step: s.step, time: s.time, pattern: PATTERN_NAMES[s.slot], tracks: [...s.tracks] })),
+      transport.scheduledSteps().map((s) => ({
+        step: s.step,
+        time: s.time,
+        pattern: PATTERN_NAMES[s.slot],
+        tracks: [...s.tracks],
+        chainCell: s.chainPos,
+      })),
     getDebug: deps.getDebug,
     setDebug: deps.setDebug,
     waveformsReady: deps.waveformsReady,
@@ -280,6 +289,7 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
     getChainCells: () =>
       chainCells(deps.getChain(), deps.getChainWrite()).map((c) => (c.slot !== null ? PATTERN_NAMES[c.slot] : c.cursor ? '_' : '')),
     getChainWrite: deps.getChainWrite,
+    getChainPosition: deps.getChainPosition,
     pressChain: deps.pressChain,
     pressClear: deps.pressClear,
     chainKeyBounds: (id) => toViewport(CHAIN_KEYS[id]),

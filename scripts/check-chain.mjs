@@ -1,6 +1,6 @@
 // Step 7a check: the chain window under the grid. CHAIN turns on write mode,
 // letter presses add to the chain (and the window shows it building up), CLR
-// empties it. Playback does not follow the chain yet.
+// empties it.
 import { expectEqual, run, shotPath } from './harness.mjs';
 
 const click = (page, c) => page.mouse.click(c.x, c.y);
@@ -87,16 +87,6 @@ await run(async ({ open }) => {
   await page.screenshot({ path: shotPath('chain-debug.png') });
   await page.keyboard.press('KeyD');
 
-  // Not wired to playback yet: with a chain of B B and A on the grid, A plays.
-  const cap = await open({ query: '?capture=1' });
-  await clickChainKey(cap, 'chain');
-  await clickKey(cap, 'B');
-  await clickKey(cap, 'B');
-  await clickChainKey(cap, 'chain');
-  await cap.keyboard.press('Space');
-  await cap.waitForTimeout(400);
-  const playedFrom = [...new Set((await cap.evaluate(() => window.beatgrid.getScheduledSteps())).map((s) => s.pattern))];
-  await cap.keyboard.press('Space');
-  expectEqual(playedFrom, ['A'], 'playback ignores the chain for now (step 7b wires it up)');
+  // Playback following the chain: see check-chain-play.mjs (step 7b).
 });
 console.log('chain check passed');
