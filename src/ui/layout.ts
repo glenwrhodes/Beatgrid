@@ -61,6 +61,30 @@ export function hitPad(x: number, y: number): PadHit | null {
   return null;
 }
 
+/** Centre of the small running-light LED above each step column. */
+export function stepLedCenter(step: number): { x: number; y: number } {
+  const r = padRect(0, step);
+  return { x: r.x + r.w / 2, y: GRID_Y - 13 };
+}
+
+/* ---- Transport buttons, top right ---- */
+
+export type ButtonId = 'play' | 'stop';
+export const BUTTON_W = 84;
+export const BUTTON_H = 58;
+
+export const BUTTONS: Record<ButtonId, Rect> = {
+  play: { x: GRID_X + GRID_W - 2 * BUTTON_W - 12, y: 134, w: BUTTON_W, h: BUTTON_H },
+  stop: { x: GRID_X + GRID_W - BUTTON_W, y: 134, w: BUTTON_W, h: BUTTON_H },
+};
+
+export function hitButton(x: number, y: number): ButtonId | null {
+  for (const id of Object.keys(BUTTONS) as ButtonId[]) {
+    if (contains(BUTTONS[id], x, y)) return id;
+  }
+  return null;
+}
+
 export interface Fit {
   /** CSS pixel size of the canvas element. */
   cssWidth: number;

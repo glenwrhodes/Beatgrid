@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { CHEEK_W, fitPanel, GRID_COLS, GRID_ROWS, GRID_W, GRID_X, hitPad, padRect, PANEL_H, PANEL_W } from './layout';
+import {
+  BUTTONS,
+  CHEEK_W,
+  fitPanel,
+  GRID_COLS,
+  GRID_ROWS,
+  GRID_W,
+  GRID_X,
+  hitButton,
+  hitPad,
+  padRect,
+  PANEL_H,
+  PANEL_W,
+} from './layout';
 
 describe('fitPanel', () => {
   it('is limited by width on a tall viewport', () => {
@@ -48,6 +61,16 @@ describe('pad grid', () => {
     const gapIn = padRect(0, 1).x - (padRect(0, 0).x + padRect(0, 0).w);
     const gapGroup = padRect(0, 4).x - (padRect(0, 3).x + padRect(0, 3).w);
     expect(gapGroup).toBeGreaterThan(gapIn);
+  });
+
+  it('finds the transport buttons and keeps them clear of the grid', () => {
+    for (const id of ['play', 'stop'] as const) {
+      const b = BUTTONS[id];
+      expect(hitButton(b.x + b.w / 2, b.y + b.h / 2)).toBe(id);
+      expect(hitPad(b.x + b.w / 2, b.y + b.h / 2)).toBeNull();
+      expect(b.y + b.h).toBeLessThan(padRect(0, 0).y - 60);
+    }
+    expect(hitButton(BUTTONS.play.x + BUTTONS.play.w + 4, BUTTONS.play.y + 10)).toBeNull();
   });
 
   it('fits on the metal face', () => {

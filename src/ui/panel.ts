@@ -1,5 +1,6 @@
 import { STEPS, TRACKS, type Pattern } from '../core/pattern';
 import {
+  BUTTONS,
   CHEEK_W,
   GRID_H,
   GRID_W,
@@ -9,6 +10,8 @@ import {
   padRect,
   PANEL_H,
   PANEL_W,
+  stepLedCenter,
+  type ButtonId,
   type PadHit,
   type Rect,
 } from './layout';
@@ -17,6 +20,14 @@ import {
 export interface PanelView {
   pattern: Pattern;
   hover: PadHit | null;
+  hoverButton: ButtonId | null;
+  /** Button held down by the mouse right now. */
+  pressed: ButtonId | null;
+  playing: boolean;
+  /** Step under the running light, or -1. */
+  playhead: number;
+  /** Hit flash per pad (track * 16 + step), 0..1. */
+  flashes: Float32Array;
 }
 
 const FACE_X = CHEEK_W;
@@ -194,7 +205,7 @@ const GROUP_COLORS = ['#e8641c', '#e6dfcc', '#e8641c', '#e6dfcc'];
 
 /** Recessed well behind the pads, the colour bands and step numbers. */
 function gridChrome(g: CanvasRenderingContext2D): void {
-  const well: Rect = { x: GRID_X - 16, y: GRID_Y - 52, w: GRID_W + 32, h: GRID_H + 68 };
+  const well: Rect = { x: GRID_X - 16, y: GRID_Y - 66, w: GRID_W + 32, h: GRID_H + 82 };
   roundRect(g, well, 10);
   g.fillStyle = 'rgba(20,22,24,0.16)';
   g.fill();
@@ -210,7 +221,7 @@ function gridChrome(g: CanvasRenderingContext2D): void {
     const b = padRect(0, group * 4 + 3);
     g.fillStyle = GROUP_COLORS[group];
     g.beginPath();
-    g.roundRect(a.x, GRID_Y - 40, b.x + b.w - a.x, 5, 2);
+    g.roundRect(a.x, GRID_Y - 54, b.x + b.w - a.x, 5, 2);
     g.fill();
   }
   g.textAlign = 'center';
@@ -220,8 +231,35 @@ function gridChrome(g: CanvasRenderingContext2D): void {
     const beat = s % 4 === 0;
     g.font = `${beat ? 800 : 600} 13px "Helvetica Neue", Arial, sans-serif`;
     g.fillStyle = beat ? '#1f2022' : '#55585c';
-    g.fillText(String(s + 1), r.x + r.w / 2, GRID_Y - 19);
+    g.fillText(String(s + 1), r.x + r.w / 2, GRID_Y - 34);
   }
+}
+
+/** Small round LED with a dark bezel. `level` 0 = off, 1 = fully lit. */
+function led(g: CanvasRenderingContext2D, cx: number, cy: number, radius: number, level: number, hue: 'red' | 'green'): void {
+  g.beginPath();
+  g.arc(cx, cy, radius + 1.8, 0, Math.PI * 2);
+  g.fillStyle = '#151515';
+  g.fill();
+  g.beginPath();
+  g.arc(cx, cy, radius, 0, Math.PI * 2);
+  const grad = g.createRadialGradient(cx - 1, cy - 1, 0.5, cx, cy, radius);
+  if (level <= 0) {
+    grad.addColorStop(0, hue === 'red' ? '#7a2a20' : '#2f5a30');
+    grad.addColorStop(1, hue === 'red' ? '#3a0f0b' : '#0f2a10');
+    g.fillStyle = grad;
+    g.fill();
+    return;
+  }
+  g.save();
+  g.shadowColor = hue === 'red' ? `rgba(255,60,30,${0.6 + 0.4 * level})` : `rgba(80,255,110,${0.6 + 0.4 * level})`;
+  g.shadowBlur = 8 + 10 * level;
+  grad.addColorStop(0, '#fff6e6');
+  grad.addColorStop(0.4, hue === 'red' ? '#ff5a2a' : '#6dff7c');
+  grad.addColorStop(1, hue === 'red' ? '#d42410' : '#1fae35');
+  g.fillStyle = grad;
+  g.fill();
+  g.restore();
 }
 
 function trackLabel(g: CanvasRenderingContext2D, track: number): void {
@@ -246,8 +284,18 @@ function trackLabel(g: CanvasRenderingContext2D, track: number): void {
   g.fillText(t.name, r.x + 50, r.y + r.h / 2 + 1);
 }
 
+interface PadLook {
+  on: boolean;
+  hover: boolean;
+  /** Under the running light. */
+  current: boolean;
+  /** Hit flash, 0..1. */
+  flash: number;
+}
+
 /** One rubber pad with its LED. */
-function pad(g: CanvasRenderingContext2D, r: Rect, on: boolean, hover: boolean): void {
+function pad(g: CanvasRenderingContext2D, r: Rect, look: PadLook): void {
+  const { on, hover, current, flash } = look;
   // Drop shadow under the rubber.
   g.fillStyle = 'rgba(0,0,0,0.35)';
   roundRect(g, { x: r.x, y: r.y + 3, w: r.w, h: r.h }, 7);
@@ -279,6 +327,20 @@ function pad(g: CanvasRenderingContext2D, r: Rect, on: boolean, hover: boolean):
     g.restore();
   }
 
+  // The column under the running light is a touch brighter.
+  if (current) {
+    roundRect(g, r, 7);
+    g.fillStyle = 'rgba(255,255,255,0.10)';
+    g.fill();
+  }
+
+  // Hit flash: the whole pad lights up hot and fades.
+  if (flash > 0) {
+    roundRect(g, r, 7);
+    g.fillStyle = `rgba(255,140,70,${0.55 * flash})`;
+    g.fill();
+  }
+
   if (hover) {
     roundRect(g, r, 7);
     g.fillStyle = 'rgba(255,255,255,0.09)';
@@ -293,48 +355,71 @@ function pad(g: CanvasRenderingContext2D, r: Rect, on: boolean, hover: boolean):
   g.lineWidth = 1;
   g.stroke();
 
-  // LED with a dark bezel.
-  const cx = r.x + r.w / 2;
-  const cy = r.y + 12;
-  g.beginPath();
-  g.arc(cx, cy, 6, 0, Math.PI * 2);
-  g.fillStyle = '#151515';
+  led(g, r.x + r.w / 2, r.y + 12, 4.2 + 0.8 * flash, on ? 0.7 + 0.3 * flash : 0, 'red');
+}
+
+/* ---- Transport buttons ---- */
+
+function transportLabels(g: CanvasRenderingContext2D): void {
+  const play = BUTTONS.play;
+  const stop = BUTTONS.stop;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '800 11px "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = '#3a3d41';
+  g.fillText('PLAY', play.x + play.w / 2, play.y + play.h + 16);
+  g.fillText('STOP', stop.x + stop.w / 2, stop.y + stop.h + 16);
+  g.font = '700 10px "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = '#5c6066';
+  g.fillText('TRANSPORT  ·  SPACE', (play.x + stop.x + stop.w) / 2, play.y - 14);
+}
+
+function button(g: CanvasRenderingContext2D, id: ButtonId, pressed: boolean, hover: boolean, lit: boolean): void {
+  const base = BUTTONS[id];
+  const sink = pressed ? 2 : 0;
+  const r: Rect = { x: base.x, y: base.y + sink, w: base.w, h: base.h };
+
+  g.fillStyle = 'rgba(0,0,0,0.4)';
+  roundRect(g, { x: base.x, y: base.y + 4, w: base.w, h: base.h }, 8);
   g.fill();
+
+  const body = g.createLinearGradient(0, r.y, 0, r.y + r.h);
+  body.addColorStop(0, pressed ? '#d9d2bf' : '#efe9d9');
+  body.addColorStop(1, pressed ? '#b9b19c' : '#cfc7b1');
+  roundRect(g, r, 8);
+  g.fillStyle = body;
+  g.fill();
+  if (hover) {
+    g.fillStyle = 'rgba(255,255,255,0.18)';
+    g.fill();
+  }
+  g.fillStyle = 'rgba(255,255,255,0.6)';
+  g.fillRect(r.x + 8, r.y + 1, r.w - 16, 1);
+  roundRect(g, r, 8);
+  g.strokeStyle = 'rgba(0,0,0,0.5)';
+  g.lineWidth = 1;
+  g.stroke();
+
+  // Icon.
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2 + 3;
+  g.fillStyle = '#26282b';
   g.beginPath();
-  g.arc(cx, cy, 4.2, 0, Math.PI * 2);
-  if (on) {
-    g.save();
-    g.shadowColor = 'rgba(255,60,30,0.95)';
-    g.shadowBlur = 14;
-    const led = g.createRadialGradient(cx - 1, cy - 1, 0.5, cx, cy, 4.2);
-    led.addColorStop(0, '#fff1d6');
-    led.addColorStop(0.4, '#ff5a2a');
-    led.addColorStop(1, '#d42410');
-    g.fillStyle = led;
-    g.fill();
-    g.restore();
+  if (id === 'play') {
+    g.moveTo(cx - 8, cy - 11);
+    g.lineTo(cx + 12, cy);
+    g.lineTo(cx - 8, cy + 11);
+    g.closePath();
   } else {
-    const led = g.createRadialGradient(cx - 1, cy - 1, 0.5, cx, cy, 4.2);
-    led.addColorStop(0, '#7a2a20');
-    led.addColorStop(1, '#3a0f0b');
-    g.fillStyle = led;
-    g.fill();
+    g.rect(cx - 9, cy - 9, 18, 18);
   }
+  g.fill();
+
+  if (id === 'play') led(g, r.x + 13, r.y + 12, 3.6, lit ? 1 : 0, 'green');
 }
 
-function grid(g: CanvasRenderingContext2D, view: PanelView): void {
-  gridChrome(g);
-  for (let t = 0; t < TRACKS.length; t++) {
-    trackLabel(g, t);
-    for (let s = 0; s < STEPS; s++) {
-      const hover = view.hover !== null && view.hover.track === t && view.hover.step === s;
-      pad(g, padRect(t, s), view.pattern[t][s], hover);
-    }
-  }
-}
-
-/** Draw the whole front panel in panel units. */
-export function drawPanel(g: CanvasRenderingContext2D, view: PanelView): void {
+/** Everything that never changes: drawn once into a cached layer. */
+export function drawStatic(g: CanvasRenderingContext2D): void {
   faceTexture ??= brushedMetal();
   woodTexture ??= walnut();
 
@@ -358,11 +443,33 @@ export function drawPanel(g: CanvasRenderingContext2D, view: PanelView): void {
 
   header(g);
   footer(g);
-  grid(g, view);
+  gridChrome(g);
+  for (let t = 0; t < TRACKS.length; t++) trackLabel(g, t);
+  transportLabels(g);
 
   // Corner screws on the metal face.
   const sx = [FACE_X + 20, FACE_X + FACE_W - 20];
   const sy = [HEADER_H + 22, PANEL_H - FOOTER_H - 22];
   let a = 0.3;
   for (const x of sx) for (const y of sy) screw(g, x, y, (a += 0.9));
+}
+
+/** Everything that changes: pads, running light, buttons. Drawn every frame. */
+export function drawDynamic(g: CanvasRenderingContext2D, view: PanelView): void {
+  for (let s = 0; s < STEPS; s++) {
+    const c = stepLedCenter(s);
+    led(g, c.x, c.y, 3.6, view.playhead === s ? 1 : 0, 'red');
+  }
+  for (let t = 0; t < TRACKS.length; t++) {
+    for (let s = 0; s < STEPS; s++) {
+      pad(g, padRect(t, s), {
+        on: view.pattern[t][s],
+        hover: view.hover !== null && view.hover.track === t && view.hover.step === s,
+        current: view.playhead === s,
+        flash: view.flashes[t * STEPS + s] ?? 0,
+      });
+    }
+  }
+  button(g, 'play', view.playing, view.hoverButton === 'play', view.playing);
+  button(g, 'stop', view.pressed === 'stop', view.hoverButton === 'stop', false);
 }

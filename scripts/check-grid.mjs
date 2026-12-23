@@ -54,7 +54,7 @@ await run(async ({ open }) => {
   await page.screenshot({ path: shotPath('grid-beat.png') });
 
   // A small window on a high-DPI screen: positions must still line up.
-  const small = await open({ width: 800, height: 500 }, 2);
+  const small = await open({ viewport: { width: 800, height: 500 }, scale: 2 });
   await click(small, 5, 0);
   await click(small, 0, 15);
   expectEqual(

@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { patternFromStrings } from './core/pattern';
+import { Transport, type Engine } from './transport';
+
+class FakeEngine implements Engine {
+  readonly mode = 'capture' as const;
+  t = 10;
+  hits: { track: number; time: number }[] = [];
+  cancelled: number[] = [];
+  async start() {}
+  now() {
+    return this.t;
+  }
+  displayNow() {
+    return this.t;
+  }
+  trigger(track: number, time: number) {
+    this.hits.push({ track, time });
+  }
+  cancelAfter(time: number) {
+    this.cancelled.push(time);
+  }
+}
+
+const beat = patternFromStrings([
+  'x... x... x... x...',
+  '.... x... .... x...',
+  '.... .... .... ....',
+  '.... .... .... ....',
+  '.... .... .... ....',
+  '.... .... .... ....',
+]);
+
+/** Run the clock forward in small ticks like the real timer does. */
+function runFor(engine: FakeEngine, tr: Transport, seconds: number) {
+  const end = engine.t + seconds;
+  while (engine.t < end - 1e-9) {
+    engine.t += 0.02;
+    tr.tick();
+  }
+}
+
+describe('Transport', () => {
+  it('triggers every lit pad once per bar, on time', async () => {
+    const e = new FakeEngine();
+    const tr = new Transport(e, () => beat, () => 120, { startDelay: 0 });
+    await tr.play();
+    runFor(e, tr, 2 - 0.15); // one bar at 120 BPM is 2 s; stay clear of bar 2
+    const kicks = e.hits.filter((h) => h.track === 0).map((h) => +(h.time - 10).toFixed(3));
+    const snares = e.hits.filter((h) => h.track === 1).map((h) => +(h.time - 10).toFixed(3));
+    expect(kicks).toEqual([0, 0.5, 1, 1.5]);
+    expect(snares).toEqual([0.5, 1.5]);
+  });
+
+  it('moves the playhead with the clock and flashes lit pads', async () => {
+    const e = new FakeEngine();
+    const tr = new Transport(e, () => beat, () => 120, { startDelay: 0 });
+    expect(tr.playhead()).toBe(-1);
+    await tr.play();
+    expect(tr.playhead()).toBe(0);
+    expect(tr.flashes()[0]).toBeCloseTo(1); // kick, step 1
+    runFor(e, tr, 0.52);
+    expect(tr.playhead()).toBe(4);
+    expect(tr.flashes()[1 * 16 + 4]).toBeGreaterThan(0.8); // snare, step 5
+  });
+
+  it('reads pattern changes made while playing', async () => {
+    const e = new FakeEngine();
+    let p = beat;
+    const tr = new Transport(e, () => p, () => 120, { startDelay: 0 });
+    await tr.play();
+    p = patternFromStrings(Array(6).fill('.... .... .... ....'));
+    runFor(e, tr, 1.8);
+    expect(e.hits.filter((h) => h.time > 10.2)).toEqual([]);
+  });
+
+  it('stops: light off, future sound cancelled, play again restarts at step 1', async () => {
+    const e = new FakeEngine();
+    const tr = new Transport(e, () => beat, () => 120, { startDelay: 0 });
+    await tr.play();
+    runFor(e, tr, 0.7);
+    tr.stop();
+    expect(tr.playing).toBe(false);
+    expect(tr.playhead()).toBe(-1);
+    expect(e.cancelled).toHaveLength(1);
+    await tr.play();
+    expect(tr.playhead()).toBe(0);
+  });
+
+  it('does not sound steps that are already late', async () => {
+    const e = new FakeEngine();
+    const tr = new Transport(e, () => beat, () => 120, { startDelay: 0 });
+    await tr.play();
+    const before = e.hits.length;
+    e.t += 0.55; // timer stalled past step 5 (kick + snare)
+    tr.tick();
+    expect(tr.playhead()).toBe(4); // the light catches up…
+    expect(e.hits.length).toBe(before); // …but the late hits stay silent
+  });
+});

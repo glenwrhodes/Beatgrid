@@ -15,17 +15,22 @@ export function shotPath(name) {
   return p;
 }
 
-/** run(fn) where fn({ browser, open }) and open(viewport, scale) returns a loaded page. */
+/**
+ * run(fn) where fn({ browser, open }) and
+ * open({ viewport, scale, query, init }) returns a loaded page.
+ * `init` is a function run in the page before any of its scripts.
+ */
 export async function run(fn) {
   const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: 'error' });
   await server.listen();
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
   const errors = [];
-  const open = async (viewport = { width: 1328, height: 768 }, deviceScaleFactor = 1) => {
-    const page = await browser.newPage({ viewport, deviceScaleFactor });
+  const open = async ({ viewport = { width: 1328, height: 768 }, scale = 1, query = '', init } = {}) => {
+    const page = await browser.newPage({ viewport, deviceScaleFactor: scale });
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     page.on('pageerror', (e) => errors.push(String(e)));
-    await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+    if (init) await page.addInitScript(init);
+    await page.goto(`http://localhost:${PORT}/${query}`, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => !!window.beatgrid, null, { timeout: 5000 }).catch(() => {});
     return page;
   };

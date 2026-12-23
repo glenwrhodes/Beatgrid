@@ -1,19 +1,39 @@
 import { patternToStrings, STEPS, TRACKS, type Pattern } from './core/pattern';
-import { padRect, PANEL_W } from './ui/layout';
+import type { Transport } from './transport';
+import { BUTTONS, padRect, PANEL_W, type ButtonId, type Rect } from './ui/layout';
+
+type Box = { x: number; y: number; width: number; height: number };
 
 /**
- * Read-only test hook on `window.beatgrid` for headless scripts. Positions are
- * in viewport CSS pixels, so they can go straight into `page.mouse.click(x, y)`.
+ * Test hook on `window.beatgrid` for headless scripts. Positions are in
+ * viewport CSS pixels, so they can go straight into `page.mouse.click(x, y)`.
  */
 export interface BeatgridHook {
+  /** 'capture' with ?capture=1 (page clock, no sound), otherwise 'audio'. */
+  mode: 'audio' | 'capture';
   tracks: { id: string; short: string; name: string }[];
   steps: number;
   /** pattern[track][step], a copy. */
   getPattern(): boolean[][];
   /** One string per track: "x" on, "." off. */
   getPatternStrings(): string[];
-  padBounds(track: number, step: number): { x: number; y: number; width: number; height: number };
+  padBounds(track: number, step: number): Box;
   padCenter(track: number, step: number): { x: number; y: number };
+  buttonBounds(id: ButtonId): Box;
+  buttonCenter(id: ButtonId): { x: number; y: number };
+  /**
+   * Start playing. In audio mode the browser only lets sound start after a
+   * click or key press on the page (or with an autoplay flag).
+   */
+  play(): Promise<void>;
+  stop(): void;
+  isPlaying(): boolean;
+  /** Step under the running light (0..15), or -1 when stopped. */
+  getPlayhead(): number;
+  /** Times each track has been triggered since load, and the audio state. */
+  getStats(): { triggers: number[]; audio: string };
+  /** Loudest output sample in the last ~45 ms (0..1). Always 0 in capture mode. */
+  getOutputPeak(): number;
 }
 
 declare global {
@@ -22,22 +42,41 @@ declare global {
   }
 }
 
-export function installHook(canvas: HTMLCanvasElement, getPattern: () => Pattern): void {
-  const padBounds = (track: number, step: number) => {
+export interface HookDeps {
+  getPattern: () => Pattern;
+  transport: Transport;
+  engine: { mode: 'audio' | 'capture'; triggers: number[]; contextState: string; peak(): number };
+  play: () => Promise<void>;
+  stop: () => void;
+}
+
+export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
+  const toViewport = (r: Rect): Box => {
     const box = canvas.getBoundingClientRect();
     const k = box.width / PANEL_W;
-    const r = padRect(track, step);
     return { x: box.left + r.x * k, y: box.top + r.y * k, width: r.w * k, height: r.h * k };
   };
+  const center = (b: Box) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  const { getPattern, transport, engine } = deps;
+
   window.beatgrid = {
+    mode: engine.mode,
     tracks: TRACKS.map((t) => ({ ...t })),
     steps: STEPS,
     getPattern: () => getPattern().map((row) => [...row]),
     getPatternStrings: () => patternToStrings(getPattern()),
-    padBounds,
-    padCenter(track, step) {
-      const b = padBounds(track, step);
-      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    padBounds: (track, step) => toViewport(padRect(track, step)),
+    padCenter: (track, step) => center(toViewport(padRect(track, step))),
+    buttonBounds: (id) => toViewport(BUTTONS[id]),
+    buttonCenter: (id) => center(toViewport(BUTTONS[id])),
+    play: deps.play,
+    stop: deps.stop,
+    isPlaying: () => transport.playing,
+    getPlayhead: () => {
+      transport.tick();
+      return transport.playhead();
     },
+    getStats: () => ({ triggers: [...engine.triggers], audio: engine.contextState }),
+    getOutputPeak: () => engine.peak(),
   };
 }
