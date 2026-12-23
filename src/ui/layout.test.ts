@@ -17,6 +17,8 @@ import {
   patternButtonRect,
   COPY_BUTTON,
   hitCopyButton,
+  EXPORT_BUTTON,
+  hitExportButton,
   CHAIN_KEYS,
   CHAIN_WINDOW,
   chainCellRect,
@@ -202,5 +204,17 @@ describe('chain row', () => {
     expect(hitChainKey(clr.x + clr.w / 2, clr.y + clr.h / 2)).toBe('clr');
     expect(hitChainKey(chain.x + chain.w + 3, chain.y + 5)).toBeNull();
     expect(hitPad(chain.x + 10, chain.y + 10)).toBeNull();
+  });
+});
+
+describe('export key', () => {
+  it('sits between COPY and PLAY, clear of both, and is hit only on itself', () => {
+    const e = EXPORT_BUTTON;
+    expect(e.x).toBeGreaterThan(COPY_BUTTON.x + COPY_BUTTON.w + 10);
+    expect(e.x + e.w).toBeLessThan(BUTTONS.play.x - 20);
+    expect(hitExportButton(e.x + e.w / 2, e.y + e.h / 2)).toBe(true);
+    expect(hitCopyButton(e.x + e.w / 2, e.y + e.h / 2)).toBe(false);
+    expect(hitButton(e.x + e.w / 2, e.y + e.h / 2)).toBeNull();
+    expect(hitExportButton(COPY_BUTTON.x + 5, COPY_BUTTON.y + 5)).toBe(false);
   });
 });

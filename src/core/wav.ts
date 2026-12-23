@@ -2,7 +2,7 @@
  * 16-bit PCM WAV encoding. Pure: channels of floats in, file bytes out.
  * Samples are clamped to -1..1 and rounded to the nearest 16-bit step.
  */
-export function encodeWav16(channels: readonly Float32Array[], sampleRate: number): Uint8Array {
+export function encodeWav16(channels: readonly Float32Array[], sampleRate: number): Uint8Array<ArrayBuffer> {
   const n = channels.length;
   if (n < 1) throw new RangeError('need at least one channel');
   const frames = channels[0].length;

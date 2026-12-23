@@ -3,7 +3,8 @@ import { exportWav } from './audio/render';
 import { renderWaveforms, type Waveform } from './audio/waveforms';
 import { cursorPosition, measuredOffsets, predictedOffsets } from './core/debug';
 import { copyPattern, emptyBank, keyLooks, PATTERN_COUNT, PATTERN_NAMES, selectPattern, setPatternAt, type Bank } from './core/bank';
-import { appendToChain, chainCells, removeLast, type Chain } from './core/chain';
+import { appendToChain, chainCells, chainToString, removeLast, type Chain } from './core/chain';
+import { exportFileName } from './core/exportName';
 import { countSteps, toggleStep, type Pattern } from './core/pattern';
 import { clampKnob, dragKnobValue, SWING_KNOB, TEMPO_KNOB, type KnobSpec } from './core/tempo';
 import { DEFAULT_BPM, DEFAULT_SWING, stepDuration } from './core/timing';
@@ -14,6 +15,7 @@ import {
   hitButton,
   hitChainKey,
   hitCopyButton,
+  hitExportButton,
   hitKnob,
   hitPad,
   hitPatternButton,
@@ -24,7 +26,7 @@ import {
   type KnobId,
   type PadHit,
 } from './ui/layout';
-import { drawDynamic, drawStatic, type DebugView } from './ui/panel';
+import { displayContent, drawDynamic, drawStatic, type DebugView, type DisplayShows } from './ui/panel';
 
 /** Columns in each waveform picture: one per panel unit of its box. */
 const WAVE_COLUMNS = 78;
@@ -65,6 +67,13 @@ let chain: Chain = [];
 let chainWrite = false;
 let hoverChainKey: ChainKeyId | null = null;
 let pressedChainKey: ChainKeyId | null = null;
+let hoverExport = false;
+/** The EXPORT key: rendering a file, or showing how the last one went. */
+let exportState: 'idle' | 'rendering' | 'exported' | 'error' = 'idle';
+/** After an export, the display shows the result until this page-clock time (ms). */
+let exportShownUntil = -Infinity;
+const EXPORT_SHOW_MS = 1800;
+let lastExport: { fileName: string; bytes: number; bars: number; renderMs: number } | null = null;
 /** Knob being dragged: where the drag began, in screen pixels, and the value then. */
 let drag: { id: KnobId; pointerId: number; startY: number; startValue: number } | null = null;
 /** Debug view: timing strip and waveform pictures. D toggles it; ?debug=1 starts with it on. */
@@ -209,8 +218,60 @@ function panelTransform(g: CanvasRenderingContext2D, c: HTMLCanvasElement): void
   g.setTransform(c.width / PANEL_W, 0, 0, c.height / PANEL_H, 0, 0);
 }
 
-function displayShows(): 'tempo' | 'swing' {
-  return drag?.id === 'swing' || performance.now() < swingShownUntil ? 'swing' : 'tempo';
+function displayShows(): DisplayShows {
+  if (exportState === 'rendering') return 'rendering';
+  if (drag?.id === 'swing') return 'swing';
+  if ((exportState === 'exported' || exportState === 'error') && performance.now() < exportShownUntil) return exportState;
+  return performance.now() < swingShownUntil ? 'swing' : 'tempo';
+}
+
+/** Where the running dash is while an export renders: moves every 110 ms. */
+const chase = () => Math.floor(performance.now() / 110) % 3;
+
+/** Exactly what Play would play: the patterns, the chain (or the pattern on the grid), tempo and swing. */
+function exportSpec() {
+  return { patterns: bank.patterns, chain, startSlot: gridSlot(), bpm, swing };
+}
+
+/** Hand the browser a file to save. */
+function download(bytes: Uint8Array<ArrayBuffer>, fileName: string): void {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/**
+ * EXPORT: render the chain offline (see audio/render.ts) and download it as
+ * e.g. beatgrid-AABC-120bpm.wav. The display runs a dash while it renders,
+ * then shows the number of bars saved. Pressed again while rendering: ignored.
+ */
+async function pressExport(): Promise<typeof lastExport> {
+  if (exportState === 'rendering') return null;
+  const spec = exportSpec();
+  const fileName = exportFileName(chainToString(chain), PATTERN_NAMES[spec.startSlot], bpm, swing);
+  exportState = 'rendering';
+  animate();
+  const t0 = performance.now();
+  try {
+    const { bytes, info } = await exportWav(spec);
+    download(bytes, fileName);
+    lastExport = { fileName, bytes: bytes.length, bars: info.bars, renderMs: performance.now() - t0 };
+    exportState = 'exported';
+  } catch (err) {
+    console.error('export failed', err);
+    lastExport = null;
+    exportState = 'error';
+  }
+  exportShownUntil = performance.now() + EXPORT_SHOW_MS;
+  setTimeout(render, EXPORT_SHOW_MS + 20); // back to the tempo
+  render();
+  return lastExport;
 }
 
 function render(): void {
@@ -219,7 +280,6 @@ function render(): void {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(staticLayer, 0, 0);
   panelTransform(ctx, canvas);
-  const showSwing = displayShows() === 'swing';
   drawDynamic(ctx, {
     pattern: pattern(),
     hover,
@@ -230,7 +290,11 @@ function render(): void {
     flashes: transport.flashes(),
     bpm,
     swing,
-    displayShows: showSwing ? 'swing' : 'tempo',
+    displayShows: displayShows(),
+    exportBars: lastExport?.bars ?? 0,
+    chase: chase(),
+    exporting: exportState === 'rendering',
+    hoverExport,
     activeKnob: drag?.id ?? hoverKnob,
     debug: debug ? debugView() : null,
     patternKeys: keyLooks(gridSlot(), transport.cuedSlot(), transport.playhead()),
@@ -266,7 +330,8 @@ let animating = false;
 let animateUntil = 0;
 function frame(): void {
   render();
-  if (transport.playing || performance.now() < animateUntil) requestAnimationFrame(frame);
+  // Keep drawing while playing, while an export renders (the running dash), and briefly after.
+  if (transport.playing || exportState === 'rendering' || performance.now() < animateUntil) requestAnimationFrame(frame);
   else animating = false;
 }
 function animate(): void {
@@ -339,6 +404,10 @@ canvas.addEventListener('pointerdown', (e) => {
     pressCopy();
     return;
   }
+  if (hitExportButton(x, y)) {
+    void pressExport();
+    return;
+  }
   const chainKey = hitChainKey(x, y);
   if (chainKey) {
     pressedChainKey = chainKey;
@@ -387,15 +456,18 @@ canvas.addEventListener('pointermove', (e) => {
   const slot = hitPatternButton(x, y);
   const copy = hitCopyButton(x, y);
   const chainKey = hitChainKey(x, y);
-  canvas.style.cursor = knobId ? 'ns-resize' : hit || btn || slot !== null || copy || chainKey ? 'pointer' : 'default';
+  const exp = hitExportButton(x, y);
+  canvas.style.cursor = knobId ? 'ns-resize' : hit || btn || slot !== null || copy || chainKey || exp ? 'pointer' : 'default';
   if (
     !samePad(hit, hover) ||
     btn !== hoverButton ||
     knobId !== hoverKnob ||
     slot !== hoverPattern ||
     copy !== hoverCopy ||
-    chainKey !== hoverChainKey
+    chainKey !== hoverChainKey ||
+    exp !== hoverExport
   ) {
+    hoverExport = exp;
     hoverChainKey = chainKey;
     hover = hit;
     hoverButton = btn;
@@ -407,7 +479,8 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 canvas.addEventListener('pointerleave', () => {
-  if (hover || hoverButton || hoverKnob || hoverPattern !== null || hoverCopy || hoverChainKey) {
+  if (hover || hoverButton || hoverKnob || hoverPattern !== null || hoverCopy || hoverChainKey || hoverExport) {
+    hoverExport = false;
     hoverChainKey = null;
     hover = null;
     hoverButton = null;
@@ -449,6 +522,8 @@ window.addEventListener('keydown', (e) => {
     setDebug(!debug);
   } else if (e.code === 'KeyC') {
     pressCopy();
+  } else if (e.code === 'KeyE') {
+    void pressExport();
   } else if (e.code === 'Escape') {
     cancelCopy();
     if (chainWrite) pressChain();
@@ -476,8 +551,10 @@ installHook(canvas, {
   getChainPosition: () => transport.shownChainPos(),
   // The export reads exactly what Play would: the patterns, the chain (or the
   // pattern on the grid without one), the tempo and the swing.
-  exportWav: (sampleRate?: number) =>
-    exportWav({ patterns: bank.patterns, chain, startSlot: gridSlot(), bpm, swing }, sampleRate),
+  exportWav: (sampleRate?: number) => exportWav(exportSpec(), sampleRate),
+  pressExport,
+  getExportState: () => exportState,
+  getLastExport: () => lastExport,
   pressChain,
   pressClear,
   getCuedSlot: () => transport.cuedSlot(),
@@ -490,7 +567,12 @@ installHook(canvas, {
   setTempo,
   getSwing: () => swing,
   setSwing,
-  getDisplay: () => (displayShows() === 'swing' ? { shows: 'swing', value: swing } : { shows: 'tempo', value: bpm }),
+  getDisplay: () => {
+    const shows = displayShows();
+    const value = shows === 'swing' ? swing : shows === 'exported' ? (lastExport?.bars ?? 0) : shows === 'tempo' ? bpm : null;
+    const { label, text } = displayContent({ displayShows: shows, swing, bpm, exportBars: lastExport?.bars ?? 0, chase: chase() });
+    return { shows, value, label, text };
+  },
   getDebug: () => debug,
   setDebug,
   debugView,

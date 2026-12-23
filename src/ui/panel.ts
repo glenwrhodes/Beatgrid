@@ -12,6 +12,7 @@ import {
   type ChainKeyId,
   CHEEK_W,
   COPY_BUTTON,
+  EXPORT_BUTTON,
   DIGIT_H,
   DIGIT_PITCH,
   DIGIT_W,
@@ -38,6 +39,9 @@ import {
   type Rect,
 } from './layout';
 
+/** The red display: the tempo, the swing while it is turned, or the export's progress. */
+export type DisplayShows = 'tempo' | 'swing' | 'rendering' | 'exported' | 'error';
+
 /** Everything the panel needs to know to draw one frame. */
 export interface PanelView {
   pattern: Pattern;
@@ -54,7 +58,14 @@ export interface PanelView {
   /** Swing in percent, 50 (straight) to 75. */
   swing: number;
   /** What the red display is showing right now. */
-  displayShows: 'tempo' | 'swing';
+  displayShows: DisplayShows;
+  /** Bars in the last export (shown after it is saved). */
+  exportBars: number;
+  /** Where the running dash is while rendering (0–2). */
+  chase: number;
+  /** EXPORT pressed and the file is being rendered. */
+  exporting: boolean;
+  hoverExport: boolean;
   /** Knob under the pointer or being dragged. */
   activeKnob: KnobId | null;
   /** The debug overlay, or null when it is off. */
@@ -519,6 +530,41 @@ function copyLabel(g: CanvasRenderingContext2D): void {
   smallLabel(g, 'COPY  ·  C', c.x + c.w / 2, c.y + c.h + 15, true);
 }
 
+/** Static: the EXPORT key's name underneath. */
+function exportLabel(g: CanvasRenderingContext2D): void {
+  const e = EXPORT_BUTTON;
+  smallLabel(g, 'EXPORT  ·  E', e.x + e.w / 2, e.y + e.h + 15, true);
+}
+
+/** EXPORT: an arrow down into a tray. Pushed in with its LED lit while the file renders. */
+function exportKey(g: CanvasRenderingContext2D, busy: boolean, hover: boolean): void {
+  const r = keyBody(g, EXPORT_BUTTON, busy, hover);
+  const cx = r.x + r.w / 2 + 5;
+  const cy = r.y + r.h / 2 + 1;
+  g.strokeStyle = busy ? '#e8641c' : '#26282b';
+  g.fillStyle = g.strokeStyle;
+  g.lineWidth = 2.5;
+  g.beginPath();
+  g.moveTo(cx, cy - 10);
+  g.lineTo(cx, cy + 2);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(cx - 6, cy - 1);
+  g.lineTo(cx, cy + 6);
+  g.lineTo(cx + 6, cy - 1);
+  g.closePath();
+  g.fill();
+  g.lineWidth = 2;
+  g.strokeStyle = '#26282b';
+  g.beginPath();
+  g.moveTo(cx - 10, cy + 4);
+  g.lineTo(cx - 10, cy + 9);
+  g.lineTo(cx + 10, cy + 9);
+  g.lineTo(cx + 10, cy + 4);
+  g.stroke();
+  led(g, r.x + 11, r.y + 11, 3.4, busy ? 1 : 0, 'red');
+}
+
 /** COPY: two overlapping sheets. Stays pushed in with its LED lit while armed. */
 function copyKey(g: CanvasRenderingContext2D, armed: boolean, hover: boolean): void {
   const r = keyBody(g, COPY_BUTTON, armed, hover);
@@ -712,13 +758,32 @@ function knobScale(g: CanvasRenderingContext2D, id: KnobId, minText: string, max
   smallLabel(g, name, k.cx, d.y + d.h + 16, true);
 }
 
-/** The red display: the tempo, or the swing while the swing knob is being turned. */
-function display(g: CanvasRenderingContext2D, value: number, shows: 'tempo' | 'swing'): void {
+/** What the display says for each state: the label above it and its three characters. */
+export function displayContent(
+  view: Pick<PanelView, 'displayShows' | 'swing' | 'bpm' | 'exportBars' | 'chase'>,
+): { label: string; text: string } {
+  switch (view.displayShows) {
+    case 'swing':
+      return { label: 'SWING  ·  %', text: displayText(view.swing, 3) };
+    case 'rendering':
+      // A dash running across the digits.
+      return { label: 'EXPORT  ·  RENDERING', text: ['-  ', ' - ', '  -'][view.chase % 3] };
+    case 'exported':
+      return { label: 'SAVED  ·  BARS', text: displayText(view.exportBars, 3) };
+    case 'error':
+      return { label: 'EXPORT FAILED', text: 'Err' };
+    default:
+      return { label: 'TEMPO  ·  BPM', text: displayText(view.bpm, 3) };
+  }
+}
+
+/** The red display: the tempo, the swing while its knob is turned, or the export's progress. */
+function display(g: CanvasRenderingContext2D, view: PanelView): void {
   const d = DISPLAY;
-  // The label above says which value is showing (drawn over the metal, so it
-  // lives in the dynamic layer).
-  smallLabel(g, shows === 'tempo' ? 'TEMPO  ·  BPM' : 'SWING  ·  %', d.x + d.w / 2, d.y - 14);
-  const text = displayText(value, 3);
+  const { label, text } = displayContent(view);
+  // The label above says what is showing (drawn over the metal, so it lives
+  // in the dynamic layer).
+  smallLabel(g, label, d.x + d.w / 2, d.y - 14);
   const total = 2 * DIGIT_PITCH + DIGIT_W;
   const x0 = d.x + (d.w - total) / 2 - DIGIT_STYLE.slant / 2;
   const y0 = d.y + (d.h - DIGIT_H) / 2;
@@ -814,6 +879,7 @@ export function drawStatic(g: CanvasRenderingContext2D): void {
   for (let t = 0; t < TRACKS.length; t++) trackLabel(g, t);
   transportLabels(g);
   copyLabel(g);
+  exportLabel(g);
   chainChrome(g);
   tempoChrome(g);
 
@@ -848,7 +914,8 @@ export function drawDynamic(g: CanvasRenderingContext2D, view: PanelView): void 
   patternCaption(g, view.copyArmed, view.chainWrite, view.gridLetter);
   drawChain(g, view);
   copyKey(g, view.copyArmed, view.hoverCopy);
-  display(g, view.displayShows === 'swing' ? view.swing : view.bpm, view.displayShows);
+  display(g, view);
+  exportKey(g, view.exporting, view.hoverExport);
   const tk = KNOBS.tempo;
   knob(g, tk.cx, tk.cy, knobAngle(view.bpm, MIN_BPM, MAX_BPM), view.activeKnob === 'tempo');
   const sk = KNOBS.swing;

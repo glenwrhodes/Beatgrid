@@ -30,6 +30,7 @@ Then open http://localhost:5173.
 | `npm run check:chain` | Headless check: CHAIN write mode, letters building up A A B C in the chain window, Backspace, 16-entry limit, CLR, debug strip under the chain row |
 | `npm run check:chain-play` | Headless check: a chain of A A B C plays bar by bar with the cell lit and the grid following; records the real output and tells the bars apart by their hits and brightness (saves `shots/chain-recording.wav`) |
 | `npm run check:export` | Headless check: the WAV export's format, beat 1 on sample 0, ring-out, bars A A B C, swing to the sample, the same kick everywhere; then the chain recorded live and the export compared bar for bar (saves `shots/export-chain.wav`, `shots/export-live.wav`) |
+| `npm run check:export-button` | Headless check: clicking EXPORT downloads `beatgrid-AABC-120bpm.wav` (format, contents), the display while rendering and after, E key, the name without a chain and with swing, exporting while playing |
 | `npm run check:copy` | Headless check: COPY then a letter; copy A into C, change C, A unchanged; keyboard, cancelling, copying while playing |
 
 The headless checks run Chrome with `--disable-gpu`: headless Chrome's emulated GPU stalls the page for up to a second when the canvas redraws outside a frame, which would make the scheduler skip steps. Set `CHROME_ARGS` to override.
@@ -57,6 +58,8 @@ All sound goes through a limiter whose built-in look-ahead delays everything by 
 
 ## WAV export
 
+Press **EXPORT** (or **E**) and the browser downloads the chain as a WAV file named after it, e.g. `beatgrid-AABC-120bpm.wav` (without a chain, the pattern on the grid: `beatgrid-B-96bpm.wav`; with swing, `-swing62` is added). While it renders, the red display runs a dash under EXPORT · RENDERING and the EXPORT key stays lit; then it shows SAVED · BARS with the number of bars for a moment, or Err if something went wrong. It renders in the background, so the beat keeps playing if you export while it plays. A short chain takes well under a second; the longest (16 bars at 60 BPM, 64 s of audio) a few seconds.
+
 The export renders the chain offline and encodes it as a 16-bit stereo WAV (44.1 kHz by default). It goes through the same code as live playback, so the file sounds like the chain playing:
 
 - **The same master chain:** `buildMaster(ctx)` in `src/audio/master.ts` builds the gain and limiter for both.
@@ -64,7 +67,9 @@ The export renders the chain offline and encodes it as a 16-bit stereo WAV (44.1
 - **What's in the file:** one pass of the chain from Play, or one bar of the pattern on the grid when there's no chain, at the current tempo and swing, followed by the ring-out of the last hits until it is silent at 16 bits.
 - **Beat 1 is on sample 0:** the limiter's look-ahead is measured at the export's sample rate (a click is sent through the real chain) and that many samples are cut from the start, so the bars line up with a sequencer's grid. The limiter is also given time to settle in silence before beat 1, as it has live.
 
-No sound plays and no live AudioContext is needed, so it works in capture mode too. A button for it comes next; for now it is reached through `window.beatgrid.exportWav()`.
+No sound plays and no live AudioContext is needed, so it works in capture mode too.
+
+Chrome's offline renderer isn't bit-for-bit repeatable (samples vary by ~1e-7 between renders), so two exports of the same chain can differ by one 16-bit step in a handful of samples, about −130 dB.
 
 ## Debug view
 
@@ -93,12 +98,13 @@ The page exposes `window.beatgrid` for headless scripts:
 - `getPlayhead()`: step under the running light (0–15), or -1 when stopped
 - `getStats()`: trigger count per track and the AudioContext state
 - `getOutputPeak()`: loudest output sample in the last ~45 ms
+- `pressExport()`: like clicking EXPORT; downloads the file and resolves with `{ fileName, bytes, bars, renderMs }` (or `null` if one was already rendering); `getExportState()`, `getLastExport()`, `exportButtonCenter()`, `exportButtonBounds()`
 - `exportWav({ sampleRate? })`: renders and encodes the export (see above) and returns `{ base64, bytes, sampleRate, channels, bars, barSeconds, seconds, trimmedFrames, hits, chain, bpm, swing }`, where `base64` is the whole WAV file
 - `recordOutput(seconds)`: audio mode only; records what goes to the speakers, sample by sample. `startTime` is the audio-clock time of the first sample, on the same clock as `getScheduledSteps()`, and `gaps` counts missing blocks (should be 0)
 - `getTempo()`, `setTempo(bpm)`, `tempoRange`: the tempo; `setTempo` rounds, clamps to 60–200 and returns the value used
 - `getSwing()`, `setSwing(percent)`, `swingRange`: the swing; `setSwing` rounds, clamps to 50–75 and returns the value used
 - `swingDelay(step, swing?, bpm?)`: how late a step starts, in seconds, by the app's own swing rule
-- `getDisplay()`: what the red display shows, `{ shows: 'tempo' | 'swing', value }`
+- `getDisplay()`: what the red display shows, `{ shows, value, label, text }`: `shows` is `'tempo'`, `'swing'`, `'rendering'`, `'exported'` (value = bars saved) or `'error'`; `label` is the caption over it and `text` its three characters
 - `getScheduledSteps()`: the last ~32 scheduled steps with their start times on the audio (or capture) clock, swing included, the pattern letter each was played from, the tracks sent to the engine, and the chain cell its bar came from (`chainCell`, or `null`)
 - `knobCenter(id)`, `knobBounds(id)` for `'tempo'` and `'swing'`: the knobs, for dragging with the mouse (up increases; tempo 2 px per BPM, swing 4 px per %)
 - `getDebug()`, `setDebug(on)`, `waveformsReady()`: the debug view

@@ -24,6 +24,9 @@ const LETTERS: Record<string, number> = {
   C: SEG.a | SEG.d | SEG.e | SEG.f,
   d: SEG.b | SEG.c | SEG.d | SEG.e | SEG.g,
   _: SEG.d,
+  // For "Err".
+  E: SEG.a | SEG.d | SEG.e | SEG.f | SEG.g,
+  r: SEG.e | SEG.g,
 };
 
 /** Display form of a pattern letter: B and D are lower case, as on real seven-segment displays. */

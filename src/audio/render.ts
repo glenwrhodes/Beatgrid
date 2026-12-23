@@ -62,7 +62,7 @@ export async function renderExport(spec: ExportSpec, sampleRate = 44100): Promis
 }
 
 /** Render and encode as a 16-bit stereo WAV file. */
-export async function exportWav(spec: ExportSpec, sampleRate = 44100): Promise<{ bytes: Uint8Array; info: Omit<Rendered, 'channels'> }> {
+export async function exportWav(spec: ExportSpec, sampleRate = 44100): Promise<{ bytes: Uint8Array<ArrayBuffer>; info: Omit<Rendered, 'channels'> }> {
   const r = await renderExport(spec, sampleRate);
   const { channels, ...info } = r;
   return { bytes: encodeWav16(channels, sampleRate), info };

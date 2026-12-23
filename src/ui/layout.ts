@@ -122,6 +122,18 @@ export function hitCopyButton(x: number, y: number): boolean {
   return contains(COPY_BUTTON, x, y);
 }
 
+/** EXPORT: between COPY and the transport, the same height as the pattern keys. */
+export const EXPORT_BUTTON: Rect = {
+  x: COPY_BUTTON.x + COPY_BUTTON.w + 30,
+  y: PATTERN_Y,
+  w: 72,
+  h: PATTERN_BUTTON_H,
+};
+
+export function hitExportButton(x: number, y: number): boolean {
+  return contains(EXPORT_BUTTON, x, y);
+}
+
 /* ---- Tempo display and knobs, top left ---- */
 
 /** The red seven-segment BPM window. */

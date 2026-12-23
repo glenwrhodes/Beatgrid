@@ -18,7 +18,10 @@ async function dragKnob(page, id, dy, { shift = false, hold = false } = {}) {
   if (shift) await page.keyboard.up('Shift');
 }
 const swing = (page) => page.evaluate(() => window.beatgrid.getSwing());
-const display = (page) => page.evaluate(() => window.beatgrid.getDisplay());
+const display = (page) => page.evaluate(() => {
+  const d = window.beatgrid.getDisplay();
+  return { shows: d.shows, value: d.value };
+});
 
 /** Share of each step pair taken by its first step, from scheduled step times. */
 function pairShares(steps) {

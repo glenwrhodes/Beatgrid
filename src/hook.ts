@@ -4,7 +4,7 @@ import { patternToStrings, STEPS, TRACKS, type Pattern } from './core/pattern';
 import { MAX_BPM, MIN_BPM } from './core/tempo';
 import { MAX_SWING, MIN_SWING, swingDelay } from './core/timing';
 import type { Transport } from './transport';
-import { BUTTONS, CHAIN_KEYS, chainCellRect, COPY_BUTTON, knobBounds, padRect, patternButtonRect, PANEL_W, stepX, type ButtonId, type ChainKeyId, type KnobId, type Rect } from './ui/layout';
+import { BUTTONS, CHAIN_KEYS, chainCellRect, COPY_BUTTON, EXPORT_BUTTON, knobBounds, padRect, patternButtonRect, PANEL_W, stepX, type ButtonId, type ChainKeyId, type KnobId, type Rect } from './ui/layout';
 import type { DebugView } from './ui/panel';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -68,8 +68,12 @@ export interface BeatgridHook {
   setSwing(percent: number): number;
   /** Seconds each 16th is delayed at a given swing (default: now) and tempo — the app's own timing rule. */
   swingDelay(step: number, swing?: number, bpm?: number): number;
-  /** What the red display shows right now: the tempo, or the swing while it is being turned. */
-  getDisplay(): { shows: 'tempo' | 'swing'; value: number };
+  /**
+   * What the red display shows right now: the tempo, the swing while it is
+   * turned, or the export: 'rendering' (a running dash, value null), then
+   * 'exported' (value = bars saved) or 'error' for a moment.
+   */
+  getDisplay(): { shows: 'tempo' | 'swing' | 'rendering' | 'exported' | 'error'; value: number | null; label: string; text: string };
   /**
    * The last ~32 scheduled steps: start time on the audio (or capture) clock,
    * swing included, the pattern letter it was played from, and the tracks sent to the engine.
@@ -162,6 +166,17 @@ export interface BeatgridHook {
     bpm: number;
     swing: number;
   }>;
+  /**
+   * Press EXPORT (like clicking it or pressing E): renders the chain and
+   * downloads it as e.g. beatgrid-AABC-120bpm.wav. Resolves with what was
+   * saved, or null if an export was already rendering or it failed.
+   */
+  pressExport(): Promise<{ fileName: string; bytes: number; bars: number; renderMs: number } | null>;
+  /** 'idle', 'rendering', or how the last export went: 'exported' / 'error'. */
+  getExportState(): string;
+  getLastExport(): { fileName: string; bytes: number; bars: number; renderMs: number } | null;
+  exportButtonBounds(): Box;
+  exportButtonCenter(): { x: number; y: number };
 }
 
 declare global {
@@ -185,6 +200,9 @@ export interface HookDeps {
     bytes: Uint8Array;
     info: { sampleRate: number; bars: number; barFrames: number; trimmedFrames: number; hits: number };
   }>;
+  pressExport: () => Promise<{ fileName: string; bytes: number; bars: number; renderMs: number } | null>;
+  getExportState: () => string;
+  getLastExport: () => { fileName: string; bytes: number; bars: number; renderMs: number } | null;
   pressChain: () => boolean;
   pressClear: () => void;
   getCuedSlot: () => number | null;
@@ -203,7 +221,7 @@ export interface HookDeps {
   setTempo: (bpm: number) => number;
   getSwing: () => number;
   setSwing: (percent: number) => number;
-  getDisplay: () => { shows: 'tempo' | 'swing'; value: number };
+  getDisplay: () => { shows: 'tempo' | 'swing' | 'rendering' | 'exported' | 'error'; value: number | null; label: string; text: string };
   getDebug: () => boolean;
   setDebug: (on: boolean) => boolean;
   debugView: () => DebugView;
@@ -327,6 +345,11 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
     chainKeyBounds: (id) => toViewport(CHAIN_KEYS[id]),
     chainKeyCenter: (id) => center(toViewport(CHAIN_KEYS[id])),
     chainCellBounds: (i) => toViewport(chainCellRect(i)),
+    pressExport: deps.pressExport,
+    getExportState: deps.getExportState,
+    getLastExport: deps.getLastExport,
+    exportButtonBounds: () => toViewport(EXPORT_BUTTON),
+    exportButtonCenter: () => center(toViewport(EXPORT_BUTTON)),
     exportWav: async (opts = {}) => {
       const { bytes, info } = await deps.exportWav(opts.sampleRate);
       return {
