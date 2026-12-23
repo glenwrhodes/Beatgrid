@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { CHEEK_W, fitPanel, GRID_COLS, GRID_ROWS, GRID_W, GRID_X, hitPad, padRect, PANEL_H, PANEL_W } from './layout';
+
+describe('fitPanel', () => {
+  it('is limited by width on a tall viewport', () => {
+    const f = fitPanel(1000, 2000, 0);
+    expect(f.cssWidth).toBe(1000);
+    expect(f.scale).toBeCloseTo(1000 / PANEL_W);
+  });
+
+  it('is limited by height on a wide viewport', () => {
+    const f = fitPanel(4000, 720 + 48, 24);
+    expect(f.cssHeight).toBe(PANEL_H);
+    expect(f.scale).toBeCloseTo(1);
+  });
+
+  it('keeps the 16:9 aspect ratio', () => {
+    const f = fitPanel(1920, 1080);
+    expect(f.cssWidth / f.cssHeight).toBeCloseTo(PANEL_W / PANEL_H, 2);
+  });
+
+  it('never returns a zero or negative size', () => {
+    const f = fitPanel(0, 0, 50);
+    expect(f.scale).toBeGreaterThan(0);
+  });
+});
+
+describe('pad grid', () => {
+  it('hits every pad at its centre', () => {
+    for (let t = 0; t < GRID_ROWS; t++) {
+      for (let s = 0; s < GRID_COLS; s++) {
+        const r = padRect(t, s);
+        expect(hitPad(r.x + r.w / 2, r.y + r.h / 2)).toEqual({ track: t, step: s });
+      }
+    }
+  });
+
+  it('misses the gaps between pads and groups', () => {
+    const a = padRect(0, 0);
+    expect(hitPad(a.x + a.w + 2, a.y + 10)).toBeNull(); // between steps 1 and 2
+    const b = padRect(0, 3);
+    expect(hitPad(b.x + b.w + 9, b.y + 10)).toBeNull(); // between groups
+    expect(hitPad(a.x + 10, a.y + a.h + 4)).toBeNull(); // between rows
+    expect(hitPad(5, 5)).toBeNull();
+  });
+
+  it('makes group gaps wider than pad gaps', () => {
+    const gapIn = padRect(0, 1).x - (padRect(0, 0).x + padRect(0, 0).w);
+    const gapGroup = padRect(0, 4).x - (padRect(0, 3).x + padRect(0, 3).w);
+    expect(gapGroup).toBeGreaterThan(gapIn);
+  });
+
+  it('fits on the metal face', () => {
+    const last = padRect(GRID_ROWS - 1, GRID_COLS - 1);
+    expect(last.x + last.w).toBe(GRID_X + GRID_W);
+    expect(last.x + last.w).toBeLessThan(PANEL_W - CHEEK_W - 30);
+    expect(last.y + last.h).toBeLessThan(PANEL_H - 60);
+  });
+});

@@ -1,0 +1,54 @@
+// Shared headless harness: starts Vite in-process, opens the page in the
+// installed Chrome (headless, via playwright-core), runs a callback, then shuts
+// everything down. Page errors fail the run.
+import { createServer } from 'vite';
+import { chromium } from 'playwright-core';
+import { mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+
+const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const PORT = 5199;
+
+export function shotPath(name) {
+  const p = resolve('shots', name);
+  mkdirSync(dirname(p), { recursive: true });
+  return p;
+}
+
+/** run(fn) where fn({ browser, open }) and open(viewport, scale) returns a loaded page. */
+export async function run(fn) {
+  const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: 'error' });
+  await server.listen();
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  const errors = [];
+  const open = async (viewport = { width: 1328, height: 768 }, deviceScaleFactor = 1) => {
+    const page = await browser.newPage({ viewport, deviceScaleFactor });
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => !!window.beatgrid, null, { timeout: 5000 }).catch(() => {});
+    return page;
+  };
+  let failed = false;
+  try {
+    await fn({ browser, open });
+  } catch (e) {
+    failed = true;
+    console.error('FAIL:', e.message ?? e);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+  if (errors.length) {
+    console.error('page errors:\n' + errors.join('\n'));
+    failed = true;
+  }
+  if (failed) process.exit(1);
+}
+
+export function expectEqual(actual, expected, label) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a !== e) throw new Error(`${label}\n  expected ${e}\n  got      ${a}`);
+  console.log(`ok - ${label}`);
+}

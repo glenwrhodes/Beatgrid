@@ -1,0 +1,85 @@
+/** Logical size of the front panel. Everything is drawn in these units. */
+export const PANEL_W = 1280;
+export const PANEL_H = 720;
+
+/** Width of each wooden side cheek, in panel units. */
+export const CHEEK_W = 46;
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export function contains(r: Rect, x: number, y: number): boolean {
+  return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+/* ---- Pad grid: 6 tracks × 16 steps, grouped in fours ---- */
+
+export const GRID_ROWS = 6;
+export const GRID_COLS = 16;
+export const PAD_W = 50;
+export const PAD_H = 42;
+export const PAD_GAP = 8;
+export const GROUP_GAP = 18;
+export const ROW_GAP = 10;
+export const GRID_X = 240;
+export const GRID_Y = 290;
+export const GRID_W = GRID_COLS * PAD_W + 12 * PAD_GAP + 3 * GROUP_GAP; // 950
+export const GRID_H = GRID_ROWS * PAD_H + (GRID_ROWS - 1) * ROW_GAP; // 302
+
+/** Track label plates sit to the left of each row. */
+export const LABEL_X = 92;
+export const LABEL_W = 128;
+
+export function padRect(track: number, step: number): Rect {
+  const group = Math.floor(step / 4);
+  const x = GRID_X + step * PAD_W + (step - group) * PAD_GAP + group * GROUP_GAP;
+  const y = GRID_Y + track * (PAD_H + ROW_GAP);
+  return { x, y, w: PAD_W, h: PAD_H };
+}
+
+export function labelRect(track: number): Rect {
+  const p = padRect(track, 0);
+  return { x: LABEL_X, y: p.y, w: LABEL_W, h: PAD_H };
+}
+
+export interface PadHit {
+  track: number;
+  step: number;
+}
+
+/** Which pad is under a point in panel units, or null for gaps and outside. */
+export function hitPad(x: number, y: number): PadHit | null {
+  for (let track = 0; track < GRID_ROWS; track++) {
+    for (let step = 0; step < GRID_COLS; step++) {
+      if (contains(padRect(track, step), x, y)) return { track, step };
+    }
+  }
+  return null;
+}
+
+export interface Fit {
+  /** CSS pixel size of the canvas element. */
+  cssWidth: number;
+  cssHeight: number;
+  /** Panel units → CSS pixels. */
+  scale: number;
+}
+
+/**
+ * Fit the fixed 16:9 panel inside a viewport, keeping its aspect ratio and
+ * leaving `margin` CSS pixels on every side.
+ */
+export function fitPanel(viewportW: number, viewportH: number, margin = 24): Fit {
+  const availW = Math.max(1, viewportW - margin * 2);
+  const availH = Math.max(1, viewportH - margin * 2);
+  const scale = Math.min(availW / PANEL_W, availH / PANEL_H);
+  return {
+    cssWidth: Math.round(PANEL_W * scale),
+    cssHeight: Math.round(PANEL_H * scale),
+    scale,
+  };
+}
