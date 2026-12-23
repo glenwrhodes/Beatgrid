@@ -19,7 +19,8 @@
     "check:tempo": "node scripts/check-tempo.mjs",
     "check:swing": "node scripts/check-swing.mjs",
     "check:debug": "node scripts/check-debug.mjs",
-    "check:patterns": "node scripts/check-patterns.mjs"
+    "check:patterns": "node scripts/check-patterns.mjs",
+    "check:cue": "node scripts/check-cue.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1",

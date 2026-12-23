@@ -26,6 +26,7 @@ Then open http://localhost:5173.
 | `npm run check:swing` | Headless check: swing knob by mouse, exact swung step times, live straight-to-shuffle measured from the scheduled audio times |
 | `npm run check:debug` | Headless check: D toggles the debug view, off-beat ticks slide right as the swing knob turns, waveforms drawn, capture mode |
 | `npm run check:patterns` | Headless check: a beat in A, B empty, edits in B, back to A by key and button with the beat intact, keys 1–4 |
+| `npm run check:cue` | Headless check: a key pressed while playing cues its pattern, blinks in time, and takes over at the bar line; records the real output and checks the new pattern is heard on the one (saves `shots/cue-recording.wav`) |
 
 The headless checks run Chrome with `--disable-gpu`: headless Chrome's emulated GPU stalls the page for up to a second when the canvas redraws outside a frame, which would make the scheduler skip steps. Set `CHROME_ARGS` to override.
 
@@ -36,7 +37,11 @@ Play and stop with the buttons or the space bar. Drag a knob up or down (Shift f
 
 ## Patterns
 
-Four patterns, **A** to **D**, each with its own steps. Click a pattern key (or press **1**–**4**) to show that pattern on the grid and edit it; the other patterns keep their steps. The selected key stays pushed in with its LED lit, and a small orange dot under a letter means that pattern has steps in it. Playback plays the pattern on the grid. (Number keys are used instead of A–D because D opens the debug view.)
+Four patterns, **A** to **D**, each with its own steps. Click a pattern key (or press **1**–**4**) to show that pattern on the grid and edit it; the other patterns keep their steps. The selected key stays pushed in with its LED lit, and a small orange dot under a letter means that pattern has steps in it. (Number keys are used instead of A–D because D opens the debug view.)
+
+While playing, pressing another pattern key **cues** it: the current pattern plays to the end of its bar and the new one comes in on the next step 1. Until then the cued key blinks in time, lit for the first half of each beat. The grid follows what you hear, switching when the running light reaches step 1. Press the playing pattern's key to cancel a cue. A cue made in the last ~0.1 s of a bar, after the next bar has already been scheduled, takes effect a bar later. Stop leaves the grid on the pattern that was playing, and Play starts from it.
+
+All sound goes through a limiter whose built-in look-ahead delays everything by about 6 ms. It is the same for every sound, so the timing between hits is unchanged.
 
 ## Debug view
 
@@ -65,16 +70,20 @@ The page exposes `window.beatgrid` for headless scripts:
 - `getPlayhead()`: step under the running light (0–15), or -1 when stopped
 - `getStats()`: trigger count per track and the AudioContext state
 - `getOutputPeak()`: loudest output sample in the last ~45 ms
+- `recordOutput(seconds)`: audio mode only; records what goes to the speakers, sample by sample. `startTime` is the audio-clock time of the first sample, on the same clock as `getScheduledSteps()`, and `gaps` counts missing blocks (should be 0)
 - `getTempo()`, `setTempo(bpm)`, `tempoRange`: the tempo; `setTempo` rounds, clamps to 60–200 and returns the value used
 - `getSwing()`, `setSwing(percent)`, `swingRange`: the swing; `setSwing` rounds, clamps to 50–75 and returns the value used
 - `swingDelay(step, swing?, bpm?)`: how late a step starts, in seconds, by the app's own swing rule
 - `getDisplay()`: what the red display shows, `{ shows: 'tempo' | 'swing', value }`
-- `getScheduledSteps()`: the last ~32 scheduled steps with their start times on the audio (or capture) clock, swing included
+- `getScheduledSteps()`: the last ~32 scheduled steps with their start times on the audio (or capture) clock, swing included, the pattern letter each was played from, and the tracks sent to the engine
 - `knobCenter(id)`, `knobBounds(id)` for `'tempo'` and `'swing'`: the knobs, for dragging with the mouse (up increases; tempo 2 px per BPM, swing 4 px per %)
 - `getDebug()`, `setDebug(on)`, `waveformsReady()`: the debug view
 - `getTimingTicks()`: the timing strip as drawn — per step its offset in ms and the viewport x of its tick and grid line, plus `source` (`'scheduled'` or `'predicted'`)
 - `patternNames`: `['A', 'B', 'C', 'D']`
-- `getSelectedPattern()`, `selectPattern(slot)`: the pattern on the grid, by letter; `selectPattern` takes a letter or an index 0–3, like pressing its key
+- `getSelectedPattern()`: the pattern on the grid, by letter (while playing, the one under the running light)
+- `selectPattern(slot)`: press a pattern key by letter or index 0–3; stopped it shows at once, playing it is cued for the next bar line. Returns the letter on the grid
+- `getCuedPattern()`: the letter waiting for the bar line, or `null`
+- `getPatternKeys()`: per key `{ name, selected, cued, led }`, as drawn this frame
 - `getBankStrings()`: every pattern as strings, keyed by letter
 - `patternButtonCenter(slot)`, `patternButtonBounds(slot)`: where a pattern key is, for clicking it with the mouse
 - `getStats()` also reports scheduler health: `skippedSteps`, `lateSteps`, and the longest gap between scheduler ticks on the audio clock (`maxTickGap`) and the page clock (`maxTickGapPage`)

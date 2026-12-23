@@ -5,18 +5,25 @@ export interface FiredStep {
   step: number;
   time: number;
   tracks: readonly number[];
+  /** Pattern slot the step was played from (0 = A). */
+  slot?: number;
 }
 
 /** How long a pad flash takes to fade, in seconds. */
 export const FLASH_DECAY = 0.18;
 
-/** The step shown under the running light at `now`, or -1 before the first step. */
-export function playheadAt(fired: readonly FiredStep[], now: number): number {
+/** The latest step that has started by `now`, or null before the first one. */
+export function stepAt(fired: readonly FiredStep[], now: number): FiredStep | null {
   let best: FiredStep | null = null;
   for (const f of fired) {
     if (f.time <= now && (best === null || f.time >= best.time)) best = f;
   }
-  return best ? best.step : -1;
+  return best;
+}
+
+/** The step shown under the running light at `now`, or -1 before the first step. */
+export function playheadAt(fired: readonly FiredStep[], now: number): number {
+  return stepAt(fired, now)?.step ?? -1;
 }
 
 /**

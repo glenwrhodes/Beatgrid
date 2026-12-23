@@ -74,21 +74,6 @@ await run(async ({ open }) => {
   expectEqual(await selected(page), 'D', 'key 5 does nothing');
   await page.keyboard.press('Digit1');
 
-  // Playing follows the pattern on the grid (switching at the bar line comes in 6b).
-  // Capture mode, so no audio: count triggers on the clap row after switching to B.
-  const cap = await open({ query: '?capture=1' });
-  for (const s of [0, 4, 8, 12]) await clickPad(cap, 0, s);
-  await clickSlot(cap, 'B');
-  for (const s of [2, 6, 10, 14]) await clickPad(cap, 2, s);
-  await clickSlot(cap, 'A');
-  await cap.evaluate(() => window.beatgrid.play());
-  await cap.waitForTimeout(1100); // a little over one bar at 120 BPM
-  const a = await cap.evaluate(() => window.beatgrid.getStats().triggers);
-  await clickSlot(cap, 'B');
-  await cap.waitForTimeout(1100);
-  const b = await cap.evaluate(() => window.beatgrid.getStats().triggers);
-  await cap.evaluate(() => window.beatgrid.stop());
-  expectEqual([a[0] > 0, a[2]], [true, 0], 'playing A: kicks, no claps');
-  expectEqual([b[0] - a[0] <= 1, b[2] - a[2] > 0], [true, true], 'after switching to B: claps, (almost) no more kicks');
+  // Switching while playing waits for the bar line: see check-cue.mjs (step 6b).
 });
 console.log('patterns check passed');

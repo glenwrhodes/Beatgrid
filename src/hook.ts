@@ -1,4 +1,4 @@
-import { PATTERN_NAMES, slotOf, type Bank } from './core/bank';
+import { PATTERN_NAMES, slotOf, type Bank, type KeyLook } from './core/bank';
 import { patternToStrings, STEPS, TRACKS, type Pattern } from './core/pattern';
 import { MAX_BPM, MIN_BPM } from './core/tempo';
 import { MAX_SWING, MIN_SWING, swingDelay } from './core/timing';
@@ -49,6 +49,12 @@ export interface BeatgridHook {
   };
   /** Loudest output sample in the last ~45 ms (0..1). Always 0 in capture mode. */
   getOutputPeak(): number;
+  /**
+   * Audio mode only: record the next `seconds` of what goes to the speakers
+   * (after the limiter). `startTime` is the audio-clock time of the first
+   * sample, on the same clock as getScheduledSteps(). Samples come back as a plain array.
+   */
+  recordOutput(seconds: number): Promise<{ startTime: number; sampleRate: number; samples: number[]; gaps: number; stale: number }>;
   /** Tempo range: whole BPM from min to max. */
   tempoRange: { min: number; max: number };
   getTempo(): number;
@@ -63,8 +69,11 @@ export interface BeatgridHook {
   swingDelay(step: number, swing?: number, bpm?: number): number;
   /** What the red display shows right now: the tempo, or the swing while it is being turned. */
   getDisplay(): { shows: 'tempo' | 'swing'; value: number };
-  /** The last ~32 scheduled steps and their start times on the audio (or capture) clock, swing included. */
-  getScheduledSteps(): { step: number; time: number }[];
+  /**
+   * The last ~32 scheduled steps: start time on the audio (or capture) clock,
+   * swing included, the pattern letter it was played from, and the tracks sent to the engine.
+   */
+  getScheduledSteps(): { step: number; time: number; pattern: string; tracks: number[] }[];
   /** Debug view (D key or ?debug=1): timing strip under the grid, waveform beside each row. */
   getDebug(): boolean;
   setDebug(on: boolean): boolean;
@@ -84,10 +93,21 @@ export interface BeatgridHook {
   knobCenter(id: KnobId): { x: number; y: number };
   /** Pattern slot names, in button order: ['A', 'B', 'C', 'D']. */
   patternNames: string[];
-  /** Slot on the grid, as its letter. `getPattern()` and `getPatternStrings()` read this one. */
+  /**
+   * Slot on the grid, as its letter. `getPattern()` and `getPatternStrings()` read this one.
+   * While playing it is the pattern under the running light.
+   */
   getSelectedPattern(): string;
-  /** Put a slot on the grid by letter ('A'..'D') or index (0..3), like pressing its button; returns the letter now shown. */
+  /**
+   * Press a pattern key by letter ('A'..'D') or index (0..3). Stopped, the slot
+   * goes on the grid at once; playing, it is cued for the next bar line.
+   * Returns the letter on the grid now.
+   */
   selectPattern(slot: string | number): string;
+  /** Letter waiting for (or scheduled for, but not yet reached by) the next bar line, or null. */
+  getCuedPattern(): string | null;
+  /** How each key A–D looks right now: pushed in (on the grid), cued, LED lit. */
+  getPatternKeys(): ({ name: string } & KeyLook)[];
   /** Every slot's pattern as strings, keyed by letter. */
   getBankStrings(): Record<string, string[]>;
   /** Where a pattern button is (by letter or index), for clicking it with the mouse. */
@@ -104,10 +124,19 @@ declare global {
 export interface HookDeps {
   getPattern: () => Pattern;
   getBank: () => Bank;
-  /** Select by index; returns the index now selected. */
+  /** Press a key by index; returns the slot on the grid. */
   selectPattern: (slot: number) => number;
+  getGridSlot: () => number;
+  getCuedSlot: () => number | null;
+  getKeyLooks: () => KeyLook[];
   transport: Transport;
-  engine: { mode: 'audio' | 'capture'; triggers: number[]; contextState: string; peak(): number };
+  engine: {
+    mode: 'audio' | 'capture';
+    triggers: number[];
+    contextState: string;
+    peak(): number;
+    recordOutput?(seconds: number): Promise<{ startTime: number; sampleRate: number; samples: Float32Array; gaps: number; stale: number }>;
+  };
   play: () => Promise<void>;
   stop: () => void;
   getTempo: () => number;
@@ -166,6 +195,11 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
       };
     },
     getOutputPeak: () => engine.peak(),
+    recordOutput: async (seconds) => {
+      if (!engine.recordOutput) throw new Error('recordOutput needs audio mode');
+      const r = await engine.recordOutput(seconds);
+      return { startTime: r.startTime, sampleRate: r.sampleRate, samples: Array.from(r.samples), gaps: r.gaps, stale: r.stale };
+    },
     tempoRange: { min: MIN_BPM, max: MAX_BPM },
     getTempo: deps.getTempo,
     setTempo: deps.setTempo,
@@ -174,7 +208,8 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
     setSwing: deps.setSwing,
     swingDelay: (step, sw = deps.getSwing(), bpm = deps.getTempo()) => swingDelay(step, bpm, sw),
     getDisplay: deps.getDisplay,
-    getScheduledSteps: () => transport.scheduledSteps(),
+    getScheduledSteps: () =>
+      transport.scheduledSteps().map((s) => ({ step: s.step, time: s.time, pattern: PATTERN_NAMES[s.slot], tracks: [...s.tracks] })),
     getDebug: deps.getDebug,
     setDebug: deps.setDebug,
     waveformsReady: deps.waveformsReady,
@@ -195,7 +230,12 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
     knobBounds: (id) => toViewport(knobBounds(id)),
     knobCenter: (id) => center(toViewport(knobBounds(id))),
     patternNames: [...PATTERN_NAMES],
-    getSelectedPattern: () => PATTERN_NAMES[deps.getBank().selected],
+    getSelectedPattern: () => PATTERN_NAMES[deps.getGridSlot()],
+    getCuedPattern: () => {
+      const c = deps.getCuedSlot();
+      return c === null ? null : PATTERN_NAMES[c];
+    },
+    getPatternKeys: () => deps.getKeyLooks().map((k, i) => ({ name: PATTERN_NAMES[i], ...k })),
     selectPattern: (slot) => PATTERN_NAMES[deps.selectPattern(toSlot(slot))],
     getBankStrings: () =>
       Object.fromEntries(deps.getBank().patterns.map((p, i) => [PATTERN_NAMES[i], patternToStrings(p)])),

@@ -138,4 +138,72 @@ describe('Transport', () => {
     expect(tr.playhead()).toBe(4); // the light catches up…
     expect(e.hits.length).toBe(before); // …but the late hits stay silent
   });
+
+  describe('pattern cue', () => {
+    const empty = patternFromStrings(Array(6).fill('.... .... .... ....'));
+    const claps = patternFromStrings([
+      '.... .... .... ....',
+      '.... .... .... ....',
+      'x.x. x.x. x.x. x.x.',
+      '.... .... .... ....',
+      '.... .... .... ....',
+      '.... .... .... ....',
+    ]);
+    // Slot 0 (A) = kick/snare beat, slot 1 (B) = claps on the 8ths.
+    const bank = [beat, claps, empty, empty];
+    const at = (e: FakeEngine, track: number) => e.hits.filter((h) => h.track === track).map((h) => +(h.time - 10).toFixed(3));
+
+    it('a cue mid-bar waits for the bar line, then the new pattern starts on step 1', async () => {
+      const e = new FakeEngine();
+      const tr = new Transport(e, (s) => bank[s], () => 120, { startDelay: 0 });
+      await tr.play();
+      runFor(e, tr, 0.9); // into beat 2 of bar 1
+      expect(tr.cuePattern(1)).toBe(true);
+      expect(tr.cuedSlot()).toBe(1);
+      expect(tr.shownSlot()).toBe(0);
+      runFor(e, tr, 2.0); // past the bar line at 2 s
+      expect(at(e, 0)).toEqual([0, 0.5, 1, 1.5]); // A's kicks: all of bar 1, none after
+      expect(at(e, 2)[0]).toBe(2); // first clap exactly on the one of bar 2
+      expect(at(e, 2).every((t) => t >= 2)).toBe(true);
+      expect(tr.shownSlot()).toBe(1);
+      expect(tr.cuedSlot()).toBeNull();
+    });
+
+    it('stays cued after the bar is scheduled, until the light reaches it', async () => {
+      const e = new FakeEngine();
+      const tr = new Transport(e, (s) => bank[s], () => 120, { startDelay: 0, lookahead: 0.1 });
+      await tr.play();
+      runFor(e, tr, 0.5);
+      tr.cuePattern(1);
+      runFor(e, tr, 1.44); // t = 11.94: bar 2 (at 12.0) scheduled, not reached
+      expect(tr.scheduledSteps().at(-1)).toMatchObject({ step: 0, slot: 1 });
+      expect(tr.shownSlot()).toBe(0);
+      expect(tr.cuedSlot()).toBe(1);
+      runFor(e, tr, 0.08);
+      expect(tr.shownSlot()).toBe(1);
+      expect(tr.cuedSlot()).toBeNull();
+    });
+
+    it('pressing the playing slot cancels the cue; stopped, nothing is cued', async () => {
+      const e = new FakeEngine();
+      const tr = new Transport(e, (s) => bank[s], () => 120, { startDelay: 0 });
+      expect(tr.cuePattern(1)).toBe(false);
+      await tr.play();
+      tr.cuePattern(1);
+      tr.cuePattern(0);
+      expect(tr.cuedSlot()).toBeNull();
+      runFor(e, tr, 2.5);
+      expect(at(e, 2)).toEqual([]);
+      tr.stop();
+      expect(tr.shownSlot()).toBeNull();
+    });
+
+    it('starts on the slot it is told to', async () => {
+      const e = new FakeEngine();
+      const tr = new Transport(e, (s) => bank[s], () => 120, { startDelay: 0, getStartSlot: () => 1 });
+      await tr.play();
+      expect(at(e, 2)[0]).toBe(0);
+      expect(tr.shownSlot()).toBe(1);
+    });
+  });
 });

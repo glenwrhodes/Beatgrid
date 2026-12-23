@@ -1,4 +1,4 @@
-import { PATTERN_COUNT, PATTERN_NAMES } from '../core/bank';
+import { PATTERN_COUNT, PATTERN_NAMES, type KeyLook } from '../core/bank';
 import { STEPS, TRACKS, type Pattern } from '../core/pattern';
 import { KNOB_SWEEP, knobAngle, MAX_BPM, MIN_BPM } from '../core/tempo';
 import { MAX_SWING, MIN_SWING } from '../core/timing';
@@ -53,8 +53,8 @@ export interface PanelView {
   activeKnob: KnobId | null;
   /** The debug overlay, or null when it is off. */
   debug: DebugView | null;
-  /** Pattern slot on the grid (0 = A). */
-  selectedPattern: number;
+  /** How each pattern key A–D looks this frame (pressed in, cued, LED). */
+  patternKeys: readonly KeyLook[];
   /** Pattern button under the pointer, or null. */
   hoverPattern: number | null;
   /** Per slot: does it have any steps in it. */
@@ -484,17 +484,18 @@ function patternLabels(g: CanvasRenderingContext2D): void {
 }
 
 /**
- * One pattern key. The selected one stays pushed in with its LED lit; a
- * small dot under the letter shows a slot that has steps in it.
+ * One pattern key. The one on the grid stays pushed in with its LED lit; a
+ * cued one blinks its LED and letter in time until its bar starts. A small
+ * dot under the letter shows a slot that has steps in it.
  */
-function patternButton(g: CanvasRenderingContext2D, slot: number, selected: boolean, hover: boolean, hasSteps: boolean): void {
-  const r = keyBody(g, patternButtonRect(slot), selected, hover);
+function patternButton(g: CanvasRenderingContext2D, slot: number, look: KeyLook, hover: boolean, hasSteps: boolean): void {
+  const r = keyBody(g, patternButtonRect(slot), look.selected, hover);
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.font = '800 20px "Arial Black", "Helvetica Neue", Arial, sans-serif';
-  g.fillStyle = '#26282b';
+  g.fillStyle = look.cued && look.led ? '#e8641c' : '#26282b';
   g.fillText(PATTERN_NAMES[slot], r.x + r.w / 2 + 4, r.y + r.h / 2 + 2);
-  led(g, r.x + 11, r.y + 11, 3.4, selected ? 1 : 0, 'red');
+  led(g, r.x + 11, r.y + 11, 3.4, look.led ? 1 : 0, 'red');
   if (hasSteps) {
     g.fillStyle = '#e8641c';
     g.beginPath();
@@ -701,7 +702,7 @@ export function drawDynamic(g: CanvasRenderingContext2D, view: PanelView): void 
   button(g, 'play', view.playing, view.hoverButton === 'play', view.playing);
   button(g, 'stop', view.pressed === 'stop', view.hoverButton === 'stop', false);
   for (let i = 0; i < PATTERN_COUNT; i++) {
-    patternButton(g, i, view.selectedPattern === i, view.hoverPattern === i, view.patternsUsed[i] ?? false);
+    patternButton(g, i, view.patternKeys[i], view.hoverPattern === i, view.patternsUsed[i] ?? false);
   }
   display(g, view.displayShows === 'swing' ? view.swing : view.bpm, view.displayShows);
   const tk = KNOBS.tempo;

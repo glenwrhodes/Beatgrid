@@ -1,5 +1,6 @@
 import { TRACK_COUNT } from '../core/pattern';
 import type { Engine } from '../transport';
+import { recordNode, type Recording } from './recorder';
 import { TRACK_VOICES } from './voices';
 
 /** Real sound through Web Audio. The AudioContext is made on first Play. */
@@ -9,6 +10,8 @@ export class AudioEngine implements Engine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
+  /** End of the master chain: what goes to the speakers. */
+  private output: AudioNode | null = null;
   private meterBuf: Float32Array<ArrayBuffer> | null = null;
   private pending: { time: number; nodes: AudioScheduledSourceNode[] }[] = [];
 
@@ -37,6 +40,7 @@ export class AudioEngine implements Engine {
       this.ctx = ctx;
       this.master = master;
       this.analyser = analyser;
+      this.output = limiter;
       this.meterBuf = new Float32Array(analyser.fftSize);
     }
     if (this.ctx.state !== 'running') await this.ctx.resume();
@@ -73,6 +77,12 @@ export class AudioEngine implements Engine {
       if (p.time > time) for (const n of p.nodes) n.stop(0);
     }
     this.pending = [];
+  }
+
+  /** Record the next `seconds` of what goes to the speakers (tests only). */
+  async recordOutput(seconds: number): Promise<Recording> {
+    if (!this.ctx || !this.output) throw new Error('no audio yet: press Play first');
+    return recordNode(this.ctx, this.output, seconds);
   }
 
   /** Loudest sample in the last ~45 ms of output (0..1). */

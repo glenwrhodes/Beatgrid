@@ -1,5 +1,5 @@
 import { TRACK_COUNT, type Pattern } from './core/pattern';
-import { flashLevels, playheadAt, type FiredStep } from './core/playhead';
+import { flashLevels, playheadAt, stepAt, type FiredStep } from './core/playhead';
 import { DEFAULT_SWING, StepSequencer } from './core/timing';
 
 /** What the transport needs from a sound engine (real audio or silent capture). */
@@ -24,6 +24,18 @@ export interface TransportOptions {
   startDelay?: number;
   /** Swing in percent (50 = straight), read for every new step. */
   getSwing?: () => number;
+  /** Pattern slot the first bar plays when Play is pressed (default 0). */
+  getStartSlot?: () => number;
+}
+
+/** A scheduled step as the hook reports it. */
+export interface ScheduledStep {
+  step: number;
+  time: number;
+  /** Pattern slot it was played from. */
+  slot: number;
+  /** Tracks sent to the engine for it. */
+  tracks: readonly number[];
 }
 
 export class Transport {
@@ -33,16 +45,56 @@ export class Transport {
   private readonly lookahead: number;
   private readonly startDelay: number;
   private readonly getSwing: () => number;
+  private readonly getStartSlot: () => number;
+  /** Slot of the bar being scheduled now. */
+  private barSlot = 0;
+  /** Slot waiting for the next bar line, or null. */
+  private cue: number | null = null;
 
+  /**
+   * `getPattern(slot)` is read for every step, so edits to the playing
+   * pattern are heard from the next step.
+   */
   constructor(
     readonly engine: Engine,
-    private getPattern: () => Pattern,
+    private getPattern: (slot: number) => Pattern,
     private getBpm: () => number,
     opts: TransportOptions = {},
   ) {
     this.lookahead = opts.lookahead ?? 0.1;
     this.startDelay = opts.startDelay ?? 0.05;
     this.getSwing = opts.getSwing ?? (() => DEFAULT_SWING);
+    this.getStartSlot = opts.getStartSlot ?? (() => 0);
+  }
+
+  /**
+   * While playing, ask for `slot` to take over at the next bar line that
+   * hasn't been scheduled yet. Asking for the slot already playing cancels
+   * a waiting cue. Returns false when not playing (the caller should just
+   * select the slot; it is read when the first bar starts).
+   */
+  cuePattern(slot: number): boolean {
+    if (this.state !== 'playing') return false;
+    this.cue = slot === this.barSlot ? null : slot;
+    return true;
+  }
+
+  /** Slot of the step under the running light, or null when stopped or before the first step. */
+  shownSlot(): number | null {
+    if (this.state !== 'playing') return null;
+    return stepAt(this.fired, this.engine.displayNow())?.slot ?? null;
+  }
+
+  /**
+   * The slot to show as cued: one waiting for the bar line, or one whose
+   * bar is already scheduled but not yet reached by the running light.
+   */
+  cuedSlot(): number | null {
+    if (this.state !== 'playing') return null;
+    if (this.cue !== null) return this.cue;
+    const shown = this.shownSlot();
+    const last = this.fired.at(-1)?.slot ?? null;
+    return shown !== null && last !== null && last !== shown ? last : null;
   }
 
   /** Steps that went out after their time (moved the light but were not sounded). */
@@ -63,8 +115,8 @@ export class Transport {
   }
 
   /** The most recently scheduled steps and their start times on the engine clock. */
-  scheduledSteps(): { step: number; time: number }[] {
-    return this.fired.slice(-32).map((f) => ({ step: f.step, time: f.time }));
+  scheduledSteps(): ScheduledStep[] {
+    return this.fired.slice(-32).map((f) => ({ step: f.step, time: f.time, slot: f.slot ?? 0, tracks: [...f.tracks] }));
   }
 
   get playing(): boolean {
@@ -79,6 +131,8 @@ export class Transport {
     this.state = 'playing';
     this.fired = [];
     this.lastTick = null;
+    this.cue = null;
+    this.barSlot = this.getStartSlot();
     this.seq.start(this.engine.now() + this.startDelay);
     this.tick();
   }
@@ -89,6 +143,7 @@ export class Transport {
     this.seq.stop();
     this.engine.cancelAfter(this.engine.now());
     this.fired = [];
+    this.cue = null;
   }
 
   toggle(): void {
@@ -107,14 +162,19 @@ export class Transport {
     }
     this.lastTick = now;
     this.lastTickPage = pageNow;
-    const pattern = this.getPattern();
     for (const ev of this.seq.advance(now, now + this.lookahead, this.getBpm(), this.getSwing())) {
+      // A cued pattern takes over on the first step of a bar, never mid-bar.
+      if (ev.step === 0 && this.cue !== null) {
+        this.barSlot = this.cue;
+        this.cue = null;
+      }
+      const pattern = this.getPattern(this.barSlot);
       const tracks: number[] = [];
       for (let t = 0; t < TRACK_COUNT; t++) if (pattern[t][ev.step]) tracks.push(t);
       // A step that is already late still moves the light, but is not sounded.
       if (ev.time >= now - 0.01) for (const t of tracks) this.engine.trigger(t, ev.time);
       else this.late++;
-      this.fired.push({ step: ev.step, time: ev.time, tracks });
+      this.fired.push({ step: ev.step, time: ev.time, tracks, slot: this.barSlot });
     }
     // Keep only the recent past for drawing.
     const keepFrom = now - 1;

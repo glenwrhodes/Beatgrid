@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentPattern, emptyBank, PATTERN_COUNT, selectPattern, setCurrentPattern, slotOf } from './bank';
+import { currentPattern, emptyBank, keyLooks, PATTERN_COUNT, selectPattern, setCurrentPattern, slotOf } from './bank';
 import { countSteps, patternToStrings, toggleStep } from './pattern';
 
 describe('pattern bank', () => {
@@ -38,5 +38,27 @@ describe('pattern bank', () => {
     expect(() => selectPattern(emptyBank(), -1)).toThrow(RangeError);
     expect(() => selectPattern(emptyBank(), 1.5)).toThrow(RangeError);
     expect([slotOf('A'), slotOf('b'), slotOf('D'), slotOf('E')]).toEqual([0, 1, 3, -1]);
+  });
+});
+
+describe('pattern key looks', () => {
+  it('the grid slot is pressed in with a steady LED; nothing else lit when nothing is cued', () => {
+    expect(keyLooks(2, null, 5).map((k) => [k.selected, k.cued, k.led])).toEqual([
+      [false, false, false],
+      [false, false, false],
+      [true, false, true],
+      [false, false, false],
+    ]);
+  });
+
+  it('a cued key blinks with the beat: lit on the first half of each beat', () => {
+    const led = (step: number) => keyLooks(0, 1, step)[1].led;
+    expect(Array.from({ length: 16 }, (_, s) => (led(s) ? 'x' : '.')).join('')).toBe('xx..xx..xx..xx..');
+    expect(keyLooks(0, 1, 3)[1].cued).toBe(true);
+    expect(keyLooks(0, 1, 3)[0].led).toBe(true); // the playing one stays steady
+  });
+
+  it('a cue for the slot already on the grid is not shown as cued', () => {
+    expect(keyLooks(1, 1, 2)[1]).toEqual({ selected: true, cued: false, led: true });
   });
 });

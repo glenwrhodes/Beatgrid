@@ -1,7 +1,7 @@
 import { AudioEngine, CaptureEngine } from './audio/engine';
 import { renderWaveforms, type Waveform } from './audio/waveforms';
 import { cursorPosition, measuredOffsets, predictedOffsets } from './core/debug';
-import { currentPattern, emptyBank, PATTERN_COUNT, selectPattern, setCurrentPattern, type Bank } from './core/bank';
+import { emptyBank, keyLooks, PATTERN_COUNT, selectPattern, setPatternAt, type Bank } from './core/bank';
 import { countSteps, toggleStep, type Pattern } from './core/pattern';
 import { clampKnob, dragKnobValue, SWING_KNOB, TEMPO_KNOB, type KnobSpec } from './core/tempo';
 import { DEFAULT_BPM, DEFAULT_SWING, stepDuration } from './core/timing';
@@ -34,8 +34,16 @@ const staticLayer = document.createElement('canvas');
 
 /** Patterns A–D and the one on the grid. */
 let bank: Bank = emptyBank();
+/**
+ * The slot on the grid. Stopped, it is the selected slot. Playing, it is the
+ * slot under the running light, so the grid changes when you hear the bar
+ * line, not when the scheduler (a little ahead) reaches it.
+ */
+function gridSlot(): number {
+  return transport.playing ? (transport.shownSlot() ?? bank.selected) : bank.selected;
+}
 /** The pattern on the grid. */
-const pattern = (): Pattern => currentPattern(bank);
+const pattern = (): Pattern => bank.patterns[gridSlot()];
 let bpm = DEFAULT_BPM;
 let swing = DEFAULT_SWING;
 let hover: PadHit | null = null;
@@ -109,13 +117,17 @@ function setSwing(value: number): number {
   return swing;
 }
 
-/** Show pattern slot `slot` (0 = A) on the grid. Each slot keeps its own steps. */
-function selectSlot(slot: number): number {
+/**
+ * A pattern key (0 = A). Stopped, it shows that slot on the grid at once.
+ * Playing, it cues the slot for the next bar line; the key blinks until then.
+ * Returns the slot on the grid.
+ */
+function pressSlot(slot: number): number {
   if (Number.isInteger(slot) && slot >= 0 && slot < PATTERN_COUNT) {
-    bank = selectPattern(bank, slot);
+    if (!transport.cuePattern(slot)) bank = selectPattern(bank, slot);
     render();
   }
-  return bank.selected;
+  return gridSlot();
 }
 
 const KNOB_CONTROLS: Record<KnobId, { spec: KnobSpec; get: () => number; set: (v: number) => number }> = {
@@ -126,10 +138,10 @@ const KNOB_CONTROLS: Record<KnobId, { spec: KnobSpec; get: () => number; set: (v
 const engine = capture ? new CaptureEngine() : new AudioEngine();
 const transport = new Transport(
   engine,
-  pattern,
+  (slot) => bank.patterns[slot],
   () => bpm,
   // In capture mode step 1 lands on the very frame Play is pressed.
-  { startDelay: capture ? 0 : 0.05, getSwing: () => swing },
+  { startDelay: capture ? 0 : 0.05, getSwing: () => swing, getStartSlot: () => bank.selected },
 );
 
 /* ---- Drawing ---- */
@@ -162,7 +174,7 @@ function render(): void {
     displayShows: showSwing ? 'swing' : 'tempo',
     activeKnob: drag?.id ?? hoverKnob,
     debug: debug ? debugView() : null,
-    selectedPattern: bank.selected,
+    patternKeys: keyLooks(gridSlot(), transport.cuedSlot(), transport.playhead()),
     hoverPattern,
     patternsUsed: bank.patterns.map((p) => countSteps(p) > 0),
   });
@@ -211,6 +223,8 @@ async function play(): Promise<void> {
 }
 
 function stop(): void {
+  // The grid stays on the pattern that was playing.
+  bank = selectPattern(bank, gridSlot());
   transport.stop();
   animate();
 }
@@ -251,12 +265,12 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   const slot = hitPatternButton(x, y);
   if (slot !== null) {
-    selectSlot(slot);
+    pressSlot(slot);
     return;
   }
   const hit = hitPad(x, y);
   if (!hit) return;
-  bank = setCurrentPattern(bank, toggleStep(pattern(), hit.track, hit.step));
+  bank = setPatternAt(bank, gridSlot(), toggleStep(pattern(), hit.track, hit.step));
   render();
 });
 
@@ -341,7 +355,7 @@ window.addEventListener('keydown', (e) => {
   } else {
     // 1–4 (top row or keypad) pick pattern A–D. Not A–D: D is the debug view.
     const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
-    if (m) selectSlot(Number(m[1]) - 1);
+    if (m) pressSlot(Number(m[1]) - 1);
   }
 });
 
@@ -349,7 +363,10 @@ window.addEventListener('resize', resize);
 installHook(canvas, {
   getPattern: pattern,
   getBank: () => bank,
-  selectPattern: selectSlot,
+  selectPattern: pressSlot,
+  getGridSlot: gridSlot,
+  getCuedSlot: () => transport.cuedSlot(),
+  getKeyLooks: () => keyLooks(gridSlot(), transport.cuedSlot(), transport.playhead()),
   transport,
   engine,
   play,
