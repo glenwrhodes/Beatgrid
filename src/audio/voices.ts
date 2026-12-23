@@ -77,3 +77,81 @@ export function kick(ctx: BaseAudioContext, out: AudioNode, t: number, velocity 
   click.stop(t + 0.02);
   return [body, click];
 }
+
+/** Snare: two detuned drum-head tones that die fast, plus a bright noise rattle. */
+export function snare(ctx: BaseAudioContext, out: AudioNode, t: number, velocity = 1): AudioScheduledSourceNode[] {
+  const nodes: AudioScheduledSourceNode[] = [];
+
+  // Drum head: two triangles with a quick downward pitch bend.
+  const headAmp = ctx.createGain();
+  headAmp.gain.setValueAtTime(0.0001, t);
+  headAmp.gain.exponentialRampToValueAtTime(0.32 * velocity, t + 0.002);
+  headAmp.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+  headAmp.connect(out);
+  for (const f of [185, 330]) {
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(f * 1.25, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.03);
+    o.connect(headAmp);
+    o.start(t);
+    o.stop(t + 0.15);
+    nodes.push(o);
+  }
+
+  // Snare wires: high-passed noise with a longer tail.
+  const noise = ctx.createBufferSource();
+  noise.buffer = noiseBuffer(ctx);
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 1400;
+  const peak = ctx.createBiquadFilter();
+  peak.type = 'peaking';
+  peak.frequency.value = 4500;
+  peak.gain.value = 5;
+  const noiseAmp = ctx.createGain();
+  noiseAmp.gain.setValueAtTime(0.0001, t);
+  noiseAmp.gain.exponentialRampToValueAtTime(0.28 * velocity, t + 0.002);
+  noiseAmp.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+  noise.connect(hp).connect(peak).connect(noiseAmp).connect(out);
+  noise.start(t, 0.1); // its own slice of the noise buffer
+  noise.stop(t + 0.26);
+  nodes.push(noise);
+  return nodes;
+}
+
+/** When the clap's quick hand-claps hit, relative to its start. */
+export const CLAP_BURSTS = [0, 0.011, 0.022, 0.033];
+
+/** Clap: band-passed noise in several quick bursts, then a short reverb-like tail. */
+export function clap(ctx: BaseAudioContext, out: AudioNode, t: number, velocity = 1): AudioScheduledSourceNode[] {
+  const noise = ctx.createBufferSource();
+  noise.buffer = noiseBuffer(ctx);
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 1250;
+  bp.Q.value = 1.1;
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 600;
+  const amp = ctx.createGain();
+  const g = amp.gain;
+  // Band-passed noise is quiet, so the clap needs more gain than the others.
+  const level = 2.2 * velocity;
+  g.setValueAtTime(0, t);
+  const last = CLAP_BURSTS[CLAP_BURSTS.length - 1];
+  for (const dt of CLAP_BURSTS) {
+    g.setValueAtTime(level, t + dt);
+    if (dt !== last) g.exponentialRampToValueAtTime(0.03 * level, t + dt + 0.008);
+  }
+  g.exponentialRampToValueAtTime(0.0001, t + last + 0.2);
+  noise.connect(bp).connect(hp).connect(amp).connect(out);
+  noise.start(t, 0.5);
+  noise.stop(t + last + 0.22);
+  return [noise];
+}
+
+export type Voice = (ctx: BaseAudioContext, out: AudioNode, t: number, velocity?: number) => AudioScheduledSourceNode[];
+
+/** Voice for each track row. Rows without one yet are silent. */
+export const TRACK_VOICES: readonly (Voice | null)[] = [kick, snare, clap, null, null, null];

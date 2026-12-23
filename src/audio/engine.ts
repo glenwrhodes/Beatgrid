@@ -1,11 +1,6 @@
 import { TRACK_COUNT } from '../core/pattern';
 import type { Engine } from '../transport';
-import { kick } from './voices';
-
-type Voice = (ctx: BaseAudioContext, out: AudioNode, t: number) => AudioScheduledSourceNode[];
-
-/** Voice per track. Only the kick exists so far; the other rows are silent. */
-const VOICES: (Voice | null)[] = [kick, null, null, null, null, null];
+import { TRACK_VOICES } from './voices';
 
 /** Real sound through Web Audio. The AudioContext is made on first Play. */
 export class AudioEngine implements Engine {
@@ -63,7 +58,7 @@ export class AudioEngine implements Engine {
 
   trigger(track: number, time: number): void {
     this.triggers[track]++;
-    const voice = VOICES[track];
+    const voice = TRACK_VOICES[track];
     if (!voice || !this.ctx || !this.master) return;
     const nodes = voice(this.ctx, this.master, time);
     const now = this.ctx.currentTime;
