@@ -2,7 +2,8 @@ import { patternToStrings, STEPS, TRACKS, type Pattern } from './core/pattern';
 import { MAX_BPM, MIN_BPM } from './core/tempo';
 import { MAX_SWING, MIN_SWING, swingDelay } from './core/timing';
 import type { Transport } from './transport';
-import { BUTTONS, knobBounds, padRect, PANEL_W, type ButtonId, type KnobId, type Rect } from './ui/layout';
+import { BUTTONS, knobBounds, padRect, PANEL_W, stepX, type ButtonId, type KnobId, type Rect } from './ui/layout';
+import type { DebugView } from './ui/panel';
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -63,6 +64,17 @@ export interface BeatgridHook {
   getDisplay(): { shows: 'tempo' | 'swing'; value: number };
   /** The last ~32 scheduled steps and their start times on the audio (or capture) clock, swing included. */
   getScheduledSteps(): { step: number; time: number }[];
+  /** Debug view (D key or ?debug=1): timing strip under the grid, waveform beside each row. */
+  getDebug(): boolean;
+  setDebug(on: boolean): boolean;
+  /** True once the waveform pictures have been rendered (they render the first time debug turns on). */
+  waveformsReady(): boolean;
+  /**
+   * The timing strip's ticks, as drawn: per step, how late it lands (ms),
+   * and the viewport x of its tick and of its straight-grid line.
+   * `source` is 'scheduled' (measured while playing) or 'predicted'.
+   */
+  getTimingTicks(): { source: string; ticks: { step: number; offsetMs: number; x: number; gridX: number }[] };
   /**
    * Knob position, for dragging it with the mouse. Drag up to increase:
    * tempo 2 px per BPM, swing 4 px per percent (Shift for finer).
@@ -88,6 +100,10 @@ export interface HookDeps {
   getSwing: () => number;
   setSwing: (percent: number) => number;
   getDisplay: () => { shows: 'tempo' | 'swing'; value: number };
+  getDebug: () => boolean;
+  setDebug: (on: boolean) => boolean;
+  debugView: () => DebugView;
+  waveformsReady: () => boolean;
 }
 
 export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
@@ -137,6 +153,23 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
     swingDelay: (step, sw = deps.getSwing(), bpm = deps.getTempo()) => swingDelay(step, bpm, sw),
     getDisplay: deps.getDisplay,
     getScheduledSteps: () => transport.scheduledSteps(),
+    getDebug: deps.getDebug,
+    setDebug: deps.setDebug,
+    waveformsReady: deps.waveformsReady,
+    getTimingTicks: () => {
+      const d = deps.debugView();
+      const k = canvas.getBoundingClientRect().width / PANEL_W;
+      const left = canvas.getBoundingClientRect().left;
+      return {
+        source: d.source,
+        ticks: d.offsets.map((off, step) => ({
+          step,
+          offsetMs: off * 1000,
+          x: left + stepX(step + off / d.stepDur) * k,
+          gridX: left + stepX(step) * k,
+        })),
+      };
+    },
     knobBounds: (id) => toViewport(knobBounds(id)),
     knobCenter: (id) => center(toViewport(knobBounds(id))),
   };

@@ -116,6 +116,38 @@ export function knobBounds(id: KnobId): Rect {
   return { x: k.cx - KNOB_R, y: k.cy - KNOB_R, w: KNOB_R * 2, h: KNOB_R * 2 };
 }
 
+/* ---- Debug view ---- */
+
+/** The timing strip under the grid, as wide as the pads. */
+export const STRIP: Rect = { x: GRID_X, y: GRID_Y + GRID_H + 26, w: GRID_W, h: 46 };
+/** Its label plate, lined up with the track labels. */
+export const STRIP_LABEL: Rect = { x: LABEL_X, y: STRIP.y, w: LABEL_W, h: STRIP.h };
+
+/**
+ * X for a position measured in steps (2.5 = halfway from step 3 to step 4).
+ * Whole numbers land on pad centres, so a straight tick sits under its pad
+ * column, and a swung one slides right towards the next pad.
+ */
+export function stepX(pos: number): number {
+  const p = Math.min(GRID_COLS, Math.max(0, pos));
+  const k = Math.min(GRID_COLS - 1, Math.floor(p));
+  const centre = (s: number) => {
+    if (s >= GRID_COLS) {
+      const last = padRect(0, GRID_COLS - 1);
+      return last.x + last.w / 2 + PAD_W + PAD_GAP; // one pitch past the last pad
+    }
+    const r = padRect(0, s);
+    return r.x + r.w / 2;
+  };
+  return centre(k) + (p - k) * (centre(k + 1) - centre(k));
+}
+
+/** Where the waveform picture goes inside a track's label plate (right of the short code). */
+export function waveRect(track: number): Rect {
+  const r = labelRect(track);
+  return { x: r.x + 44, y: r.y + 5, w: r.w - 50, h: r.h - 10 };
+}
+
 export interface Fit {
   /** CSS pixel size of the canvas element. */
   cssWidth: number;

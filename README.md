@@ -24,6 +24,7 @@ Then open http://localhost:5173.
 | `npm run check:voices` | Headless check: every voice and the hi-hat choke measured from offline renders, then a live six-row beat |
 | `npm run check:tempo` | Headless check: tempo knob by mouse, the display, exact step timing across a tempo change |
 | `npm run check:swing` | Headless check: swing knob by mouse, exact swung step times, live straight-to-shuffle measured from the scheduled audio times |
+| `npm run check:debug` | Headless check: D toggles the debug view, off-beat ticks slide right as the swing knob turns, waveforms drawn, capture mode |
 
 The headless checks run Chrome with `--disable-gpu`: headless Chrome's emulated GPU stalls the page for up to a second when the canvas redraws outside a frame, which would make the scheduler skip steps. Set `CHROME_ARGS` to override.
 
@@ -31,6 +32,15 @@ Play and stop with the buttons or the space bar. Drag a knob up or down (Shift f
 
 - **Tempo:** 60–200 BPM, starts at 120.
 - **Swing:** 50% (straight) to 75% (heavy shuffle), starts at 50%. Every second 16th is pushed later: at S% the first 16th of each pair takes S% of the pair's time. The display shows the swing while you turn it, then goes back to BPM.
+
+## Debug view
+
+Press **D** (or open with `?debug=1`) to show what is normally invisible:
+
+- **Timing strip** under the grid: a faint line for each step on the straight grid, under its pad, and an orange tick where the step really lands. With swing, every second tick slides right, with an arrow and its delay in ms. While playing, the ticks are measured from the scheduler's actual step times ("SCHEDULED TIMES") and a green cursor sweeps the bar; when stopped they show what the swing rule predicts.
+- **Waveforms**: each row's label shows a picture of that voice, rendered once offline with the real voice code. Each picture spans the voice's own length, printed in its corner.
+
+It works with `?capture=1` too (it renders offline, so no AudioContext is created).
 
 ## Capture mode
 
@@ -56,6 +66,8 @@ The page exposes `window.beatgrid` for headless scripts:
 - `getDisplay()`: what the red display shows, `{ shows: 'tempo' | 'swing', value }`
 - `getScheduledSteps()`: the last ~32 scheduled steps with their start times on the audio (or capture) clock, swing included
 - `knobCenter(id)`, `knobBounds(id)` for `'tempo'` and `'swing'`: the knobs, for dragging with the mouse (up increases; tempo 2 px per BPM, swing 4 px per %)
+- `getDebug()`, `setDebug(on)`, `waveformsReady()`: the debug view
+- `getTimingTicks()`: the timing strip as drawn — per step its offset in ms and the viewport x of its tick and grid line, plus `source` (`'scheduled'` or `'predicted'`)
 - `getStats()` also reports scheduler health: `skippedSteps`, `lateSteps`, and the longest gap between scheduler ticks on the audio clock (`maxTickGap`) and the page clock (`maxTickGapPage`)
 
 © 2026 Tiny Moosh Games Inc.

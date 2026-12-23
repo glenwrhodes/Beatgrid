@@ -21,6 +21,10 @@ import {
   PANEL_H,
   PANEL_W,
   stepLedCenter,
+  stepX,
+  STRIP,
+  STRIP_LABEL,
+  waveRect,
   type ButtonId,
   type PadHit,
   type Rect,
@@ -45,6 +49,29 @@ export interface PanelView {
   displayShows: 'tempo' | 'swing';
   /** Knob under the pointer or being dragged. */
   activeKnob: KnobId | null;
+  /** The debug overlay, or null when it is off. */
+  debug: DebugView | null;
+}
+
+export interface DebugView {
+  /** Per step: how late it lands against the straight grid, in seconds. */
+  offsets: number[];
+  /** 'scheduled' = measured from the scheduler's real step times; 'predicted' = from the swing rule. */
+  source: 'scheduled' | 'predicted';
+  /** Length of one step at the current tempo, seconds. */
+  stepDur: number;
+  swing: number;
+  /** Where now is in the bar, in steps, or null when stopped. */
+  cursor: number | null;
+  /** Waveform per track, or null while they are still being rendered. */
+  waves: WavePicture[] | null;
+}
+
+export interface WavePicture {
+  min: Float32Array;
+  max: Float32Array;
+  /** How long the sound lasts: the picture's width in time. */
+  seconds: number;
 }
 
 const FACE_X = CHEEK_W;
@@ -636,4 +663,153 @@ export function drawDynamic(g: CanvasRenderingContext2D, view: PanelView): void 
   knob(g, tk.cx, tk.cy, knobAngle(view.bpm, MIN_BPM, MAX_BPM), view.activeKnob === 'tempo');
   const sk = KNOBS.swing;
   knob(g, sk.cx, sk.cy, knobAngle(view.swing, MIN_SWING, MAX_SWING), view.activeKnob === 'swing');
+  if (view.debug) drawDebug(g, view.debug);
+}
+
+/* ---- Debug view ---- */
+
+const SCOPE_BG = '#0b0d0d';
+const TICK = '#ff7a2e';
+
+function drawDebug(g: CanvasRenderingContext2D, d: DebugView): void {
+  // Waveform pictures over the name half of each track label.
+  for (let t = 0; t < TRACKS.length; t++) waveform(g, waveRect(t), d.waves?.[t] ?? null);
+  timingLabel(g, d);
+  timingStrip(g, d);
+  // Say so in the footer, so a viewer knows what they are looking at.
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '800 11px "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = '#e8641c';
+  g.fillText('DEBUG VIEW  ·  PRESS D', PANEL_W / 2, PANEL_H - 19);
+}
+
+function waveform(g: CanvasRenderingContext2D, r: Rect, w: WavePicture | null): void {
+  roundRect(g, r, 3);
+  g.fillStyle = SCOPE_BG;
+  g.fill();
+  const mid = r.y + r.h / 2;
+  g.fillStyle = 'rgba(255,255,255,0.08)';
+  g.fillRect(r.x + 2, mid, r.w - 4, 1);
+  if (!w) {
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '600 8px "Helvetica Neue", Arial, sans-serif';
+    g.fillStyle = '#5c6066';
+    g.fillText('rendering…', r.x + r.w / 2, mid);
+    return;
+  }
+  // One vertical line per column from min to max; full scale is the box height.
+  const half = r.h / 2 - 2;
+  const n = w.min.length;
+  g.strokeStyle = 'rgba(255,138,61,0.9)';
+  g.lineWidth = 1;
+  g.beginPath();
+  for (let c = 0; c < n; c++) {
+    const x = r.x + 2 + ((c + 0.5) * (r.w - 4)) / n;
+    g.moveTo(x, mid - Math.max(0.5, w.max[c] * half));
+    g.lineTo(x, mid - Math.min(-0.5, w.min[c] * half));
+  }
+  g.stroke();
+  // Each picture has its own time scale, so say how long it is.
+  g.textAlign = 'right';
+  g.textBaseline = 'top';
+  g.font = '700 7px "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = 'rgba(230,226,216,0.75)';
+  g.fillText(`${Math.round(w.seconds * 1000)} ms`, r.x + r.w - 3, r.y + 2);
+}
+
+function timingLabel(g: CanvasRenderingContext2D, d: DebugView): void {
+  const r = STRIP_LABEL;
+  roundRect(g, r, 5);
+  const grad = g.createLinearGradient(0, r.y, 0, r.y + r.h);
+  grad.addColorStop(0, '#2c2e31');
+  grad.addColorStop(1, '#1b1c1e');
+  g.fillStyle = grad;
+  g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.12)';
+  g.stroke();
+  const late = Math.max(...d.offsets) * 1000;
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+  g.font = '800 12px "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = '#e8641c';
+  g.fillText('TIMING', r.x + 10, r.y + 11);
+  g.font = '700 10px "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = '#e6e2d8';
+  g.fillText(`SWING ${d.swing}%  ·  +${late.toFixed(1)} ms`, r.x + 10, r.y + 25);
+  g.font = '700 8px "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = d.source === 'scheduled' ? '#6dff7c' : '#8a8e93';
+  g.fillText(d.source === 'scheduled' ? '● SCHEDULED TIMES' : '○ PREDICTED (STOPPED)', r.x + 10, r.y + 38);
+}
+
+/** X on the strip for a step plus its offset. */
+function tickX(step: number, offset: number, stepDur: number): number {
+  return stepX(step + offset / stepDur);
+}
+
+function timingStrip(g: CanvasRenderingContext2D, d: DebugView): void {
+  const s = STRIP;
+  // From half a step before step 1 to just past the latest a swung step 16
+  // can land (half a step late), short of the corner screw.
+  const x0 = stepX(0) - (stepX(1) - stepX(0)) / 2;
+  const x1 = stepX(STEPS - 0.5) + 10;
+  const win: Rect = { x: x0, y: s.y, w: x1 - x0, h: s.h };
+  roundRect(g, win, 5);
+  g.fillStyle = SCOPE_BG;
+  g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.8)';
+  g.stroke();
+
+  const top = s.y + 6;
+  const bottom = s.y + s.h - 15;
+  // The straight grid: one faint line per step, brighter on the beats.
+  for (let k = 0; k < STEPS; k++) {
+    const x = Math.round(stepX(k)) + 0.5;
+    g.fillStyle = k % 4 === 0 ? 'rgba(230,226,216,0.32)' : 'rgba(230,226,216,0.14)';
+    g.fillRect(x - 0.5, top, 1, bottom - top);
+  }
+
+  // Where each step really lands.
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '700 9px "Helvetica Neue", Arial, sans-serif';
+  for (let k = 0; k < STEPS; k++) {
+    const off = d.offsets[k];
+    const xg = stepX(k);
+    const x = tickX(k, off, d.stepDur);
+    const moved = x - xg > 0.5;
+    if (moved) {
+      // Arrow from the grid line to where the step landed.
+      g.strokeStyle = 'rgba(255,122,46,0.55)';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(xg, top + 4);
+      g.lineTo(x - 3, top + 4);
+      g.stroke();
+      g.fillStyle = 'rgba(255,122,46,0.55)';
+      g.beginPath();
+      g.moveTo(x - 3, top + 1);
+      g.lineTo(x, top + 4);
+      g.lineTo(x - 3, top + 7);
+      g.fill();
+    }
+    g.save();
+    g.shadowColor = 'rgba(255,90,30,0.9)';
+    g.shadowBlur = 6;
+    g.fillStyle = TICK;
+    g.fillRect(x - 1.5, top + 9, 3, bottom - top - 9);
+    g.restore();
+    if (moved) {
+      g.fillStyle = '#e6e2d8';
+      g.fillText(`+${(off * 1000).toFixed(1)}`, x, s.y + s.h - 7);
+    }
+  }
+
+  // The moving "now" cursor while playing.
+  if (d.cursor !== null) {
+    const x = stepX(d.cursor);
+    g.fillStyle = 'rgba(109,255,124,0.85)';
+    g.fillRect(x - 0.75, s.y + 3, 1.5, s.h - 6);
+  }
 }

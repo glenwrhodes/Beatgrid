@@ -17,6 +17,8 @@ import {
   padRect,
   PANEL_H,
   PANEL_W,
+  STRIP,
+  stepX,
 } from './layout';
 
 describe('fitPanel', () => {
@@ -95,6 +97,29 @@ describe('pad grid', () => {
     expect(s.cx - KNOBS.tempo.cx).toBeGreaterThan(2 * (KNOB_R + 20));
     expect(hitButton(s.cx, s.cy)).toBeNull();
     expect(s.cx + KNOB_R + 30).toBeLessThan(BUTTONS.play.x);
+  });
+
+  it('maps step positions onto the pad columns for the timing strip', () => {
+    for (const s of [0, 3, 4, 15]) {
+      const r = padRect(0, s);
+      expect(stepX(s)).toBeCloseTo(r.x + r.w / 2);
+    }
+    // Halfway between pads 4 and 5 (across the group gap) is halfway between their centres.
+    const a = padRect(0, 3);
+    const b = padRect(0, 4);
+    expect(stepX(3.5)).toBeCloseTo((a.x + a.w / 2 + b.x + b.w / 2) / 2);
+    expect(stepX(1.5)).toBeGreaterThan(stepX(1));
+    expect(stepX(-1)).toBe(stepX(0));
+  });
+
+  it('puts the timing strip under the grid, clear of the footer', () => {
+    const last = padRect(GRID_ROWS - 1, 0);
+    expect(STRIP.y).toBeGreaterThan(last.y + last.h + 16);
+    expect(STRIP.y + STRIP.h).toBeLessThan(PANEL_H - 40 - 4);
+    expect(hitPad(STRIP.x + 10, STRIP.y + 10)).toBeNull();
+    // Its right end (half a step past step 16, plus a margin) stays clear of the corner screw.
+    const screwLeft = PANEL_W - CHEEK_W - 20 - 8;
+    expect(stepX(15.5) + 10).toBeLessThan(screwLeft);
   });
 
   it('fits on the metal face', () => {

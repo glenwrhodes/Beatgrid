@@ -1,7 +1,9 @@
 import { AudioEngine, CaptureEngine } from './audio/engine';
+import { renderWaveforms, type Waveform } from './audio/waveforms';
+import { cursorPosition, measuredOffsets, predictedOffsets } from './core/debug';
 import { emptyPattern, toggleStep, type Pattern } from './core/pattern';
 import { clampKnob, dragKnobValue, SWING_KNOB, TEMPO_KNOB, type KnobSpec } from './core/tempo';
-import { DEFAULT_BPM, DEFAULT_SWING } from './core/timing';
+import { DEFAULT_BPM, DEFAULT_SWING, stepDuration } from './core/timing';
 import { installHook } from './hook';
 import { Transport } from './transport';
 import {
@@ -15,9 +17,13 @@ import {
   type KnobId,
   type PadHit,
 } from './ui/layout';
-import { drawDynamic, drawStatic } from './ui/panel';
+import { drawDynamic, drawStatic, type DebugView } from './ui/panel';
 
-const capture = new URLSearchParams(location.search).get('capture') === '1';
+/** Columns in each waveform picture: one per panel unit of its box. */
+const WAVE_COLUMNS = 78;
+
+const params = new URLSearchParams(location.search);
+const capture = params.get('capture') === '1';
 
 const canvas = document.getElementById('panel') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -33,6 +39,46 @@ let pressed: ButtonId | null = null;
 let hoverKnob: KnobId | null = null;
 /** Knob being dragged: where the drag began, in screen pixels, and the value then. */
 let drag: { id: KnobId; pointerId: number; startY: number; startValue: number } | null = null;
+/** Debug view: timing strip and waveform pictures. D toggles it; ?debug=1 starts with it on. */
+let debug = params.get('debug') === '1';
+let waves: Waveform[] | null = null;
+let wavesLoading = false;
+
+function setDebug(on: boolean): boolean {
+  debug = on;
+  if (debug && !waves && !wavesLoading) {
+    wavesLoading = true;
+    void renderWaveforms(WAVE_COLUMNS).then((w) => {
+      waves = w;
+      render();
+    });
+  }
+  render();
+  return debug;
+}
+
+/** Everything the debug overlay draws, worked out from the live state. */
+function debugView(): DebugView {
+  const predicted = predictedOffsets(bpm, swing);
+  let offsets = predicted;
+  let source: DebugView['source'] = 'predicted';
+  if (transport.playing) {
+    const measured = measuredOffsets(transport.scheduledSteps(), bpm);
+    if (measured.some((m) => m !== null)) {
+      offsets = measured.map((m, s) => m ?? predicted[s]);
+      source = 'scheduled';
+    }
+  }
+  return {
+    offsets,
+    source,
+    stepDur: stepDuration(bpm),
+    swing,
+    cursor: transport.playing ? cursorPosition(transport.scheduledSteps(), engine.displayNow(), bpm, swing) : null,
+    waves,
+  };
+}
+
 /** After the swing changes, the display shows it until this page-clock time (ms). */
 let swingShownUntil = -Infinity;
 const SWING_SHOW_MS = 1200;
@@ -100,6 +146,7 @@ function render(): void {
     swing,
     displayShows: showSwing ? 'swing' : 'tempo',
     activeKnob: drag?.id ?? hoverKnob,
+    debug: debug ? debugView() : null,
   });
 }
 
@@ -258,10 +305,14 @@ canvas.addEventListener('dblclick', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat) return;
-  e.preventDefault();
-  if (transport.playing) stop();
-  else void play();
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (transport.playing) stop();
+    else void play();
+  } else if (e.code === 'KeyD') {
+    setDebug(!debug);
+  }
 });
 
 window.addEventListener('resize', resize);
@@ -276,5 +327,10 @@ installHook(canvas, {
   getSwing: () => swing,
   setSwing,
   getDisplay: () => (displayShows() === 'swing' ? { shows: 'swing', value: swing } : { shows: 'tempo', value: bpm }),
+  getDebug: () => debug,
+  setDebug,
+  debugView,
+  waveformsReady: () => waves !== null,
 });
 resize();
+if (debug) setDebug(true);
