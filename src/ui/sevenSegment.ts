@@ -17,10 +17,23 @@ const DIGITS = [
   0b1101111, // 9: a b c d f g
 ];
 
-/** Segment mask for one character: a digit, or ' ' / '-' . */
+/** The pattern letters as a seven-segment display draws them: A b C d, plus '_' for a cursor. */
+const LETTERS: Record<string, number> = {
+  A: SEG.a | SEG.b | SEG.c | SEG.e | SEG.f | SEG.g,
+  b: SEG.c | SEG.d | SEG.e | SEG.f | SEG.g,
+  C: SEG.a | SEG.d | SEG.e | SEG.f,
+  d: SEG.b | SEG.c | SEG.d | SEG.e | SEG.g,
+  _: SEG.d,
+};
+
+/** Display form of a pattern letter: B and D are lower case, as on real seven-segment displays. */
+export const SEGMENT_LETTER: Record<string, string> = { A: 'A', B: 'b', C: 'C', D: 'd' };
+
+/** Segment mask for one character: a digit, ' ', '-', '_' or a pattern letter (A b C d). */
 export function segmentsFor(ch: string): number {
   if (ch === ' ') return 0;
   if (ch === '-') return SEG.g;
+  if (ch in LETTERS) return LETTERS[ch];
   const d = DIGITS[Number(ch)];
   if (d === undefined || ch.length !== 1) throw new RangeError(`no segments for "${ch}"`);
   return d;

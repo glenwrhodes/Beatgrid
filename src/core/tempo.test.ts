@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayText, SEG, segmentsFor } from '../ui/sevenSegment';
+import { displayText, SEG, SEGMENT_LETTER, segmentsFor } from '../ui/sevenSegment';
 import { clampBpm, clampKnob, dragKnobValue, dragTempo, KNOB_SWEEP, knobAngle, MAX_BPM, MIN_BPM, SWING_KNOB } from './tempo';
 
 describe('tempo', () => {
@@ -41,6 +41,15 @@ describe('seven-segment display', () => {
     expect(segmentsFor('0') & SEG.g).toBe(0);
     expect(segmentsFor(' ')).toBe(0);
     expect(() => segmentsFor('x')).toThrow(RangeError);
+  });
+
+  it('draws the pattern letters A b C d, each different from every digit, and a cursor', () => {
+    expect(segmentsFor('A')).toBe(SEG.a | SEG.b | SEG.c | SEG.e | SEG.f | SEG.g);
+    expect(segmentsFor('C')).toBe(SEG.a | SEG.d | SEG.e | SEG.f);
+    const digits = [...'0123456789'].map(segmentsFor);
+    for (const l of [...'AbCd']) expect(digits).not.toContain(segmentsFor(l));
+    expect(segmentsFor('_')).toBe(SEG.d);
+    expect([...'ABCD'].map((l) => SEGMENT_LETTER[l]).join('')).toBe('AbCd');
   });
 
   it('right-aligns without leading zeros', () => {

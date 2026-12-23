@@ -21,14 +21,14 @@ export function contains(r: Rect, x: number, y: number): boolean {
 export const GRID_ROWS = 6;
 export const GRID_COLS = 16;
 export const PAD_W = 50;
-export const PAD_H = 42;
+export const PAD_H = 40;
 export const PAD_GAP = 8;
 export const GROUP_GAP = 18;
-export const ROW_GAP = 10;
+export const ROW_GAP = 8;
 export const GRID_X = 240;
-export const GRID_Y = 290;
+export const GRID_Y = 286;
 export const GRID_W = GRID_COLS * PAD_W + 12 * PAD_GAP + 3 * GROUP_GAP; // 950
-export const GRID_H = GRID_ROWS * PAD_H + (GRID_ROWS - 1) * ROW_GAP; // 302
+export const GRID_H = GRID_ROWS * PAD_H + (GRID_ROWS - 1) * ROW_GAP; // 280
 
 /** Track label plates sit to the left of each row. */
 export const LABEL_X = 92;
@@ -153,10 +153,38 @@ export function knobBounds(id: KnobId): Rect {
   return { x: k.cx - KNOB_R, y: k.cy - KNOB_R, w: KNOB_R * 2, h: KNOB_R * 2 };
 }
 
+/* ---- Chain row, under the grid ---- */
+
+/** Top of the chain row: just below the grid's well. */
+export const CHAIN_Y = GRID_Y + GRID_H + 24;
+export const CHAIN_H = 32;
+
+export type ChainKeyId = 'chain' | 'clr';
+
+/** CHAIN and CLR sit in the track-label column, so the window lines up with the pads. */
+export const CHAIN_KEYS: Record<ChainKeyId, Rect> = {
+  chain: { x: LABEL_X, y: CHAIN_Y, w: 74, h: CHAIN_H },
+  clr: { x: LABEL_X + 82, y: CHAIN_Y, w: LABEL_W - 82, h: CHAIN_H },
+};
+
+export function hitChainKey(x: number, y: number): ChainKeyId | null {
+  for (const id of Object.keys(CHAIN_KEYS) as ChainKeyId[]) if (contains(CHAIN_KEYS[id], x, y)) return id;
+  return null;
+}
+
+/** The red window holding the chain, as wide as the pads. */
+export const CHAIN_WINDOW: Rect = { x: GRID_X - 6, y: CHAIN_Y, w: GRID_W + 12, h: CHAIN_H };
+
+/** Cell `i` of the chain window: directly under step column `i`, so 16 bars read like 16 steps. */
+export function chainCellRect(i: number): Rect {
+  const p = padRect(0, i);
+  return { x: p.x, y: CHAIN_Y + 3, w: p.w, h: CHAIN_H - 6 };
+}
+
 /* ---- Debug view ---- */
 
-/** The timing strip under the grid, as wide as the pads. */
-export const STRIP: Rect = { x: GRID_X, y: GRID_Y + GRID_H + 26, w: GRID_W, h: 46 };
+/** The timing strip under the chain row, as wide as the pads. */
+export const STRIP: Rect = { x: GRID_X, y: CHAIN_Y + CHAIN_H + 8, w: GRID_W, h: 42 };
 /** Its label plate, lined up with the track labels. */
 export const STRIP_LABEL: Rect = { x: LABEL_X, y: STRIP.y, w: LABEL_W, h: STRIP.h };
 

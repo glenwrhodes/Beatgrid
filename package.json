@@ -21,7 +21,8 @@
     "check:debug": "node scripts/check-debug.mjs",
     "check:patterns": "node scripts/check-patterns.mjs",
     "check:cue": "node scripts/check-cue.mjs",
-    "check:copy": "node scripts/check-copy.mjs"
+    "check:copy": "node scripts/check-copy.mjs",
+    "check:chain": "node scripts/check-chain.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1",

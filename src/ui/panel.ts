@@ -2,9 +2,14 @@ import { PATTERN_COUNT, PATTERN_NAMES, type KeyLook } from '../core/bank';
 import { STEPS, TRACKS, type Pattern } from '../core/pattern';
 import { KNOB_SWEEP, knobAngle, MAX_BPM, MIN_BPM } from '../core/tempo';
 import { MAX_SWING, MIN_SWING } from '../core/timing';
-import { displayText, drawDigit, segmentsFor, type DigitStyle } from './sevenSegment';
+import type { ChainCell } from '../core/chain';
+import { displayText, drawDigit, SEGMENT_LETTER, segmentsFor, type DigitStyle } from './sevenSegment';
 import {
   BUTTONS,
+  CHAIN_KEYS,
+  CHAIN_WINDOW,
+  chainCellRect,
+  type ChainKeyId,
   CHEEK_W,
   COPY_BUTTON,
   DIGIT_H,
@@ -65,6 +70,13 @@ export interface PanelView {
   hoverCopy: boolean;
   /** Letter of the pattern on the grid (what COPY would copy). */
   gridLetter: string;
+  /** The 16 cells of the chain window. */
+  chainCells: readonly ChainCell[];
+  /** Chain write mode: letter presses add to the chain. */
+  chainWrite: boolean;
+  hoverChainKey: ChainKeyId | null;
+  /** Chain key held down by the mouse. */
+  pressedChainKey: ChainKeyId | null;
 }
 
 export interface DebugView {
@@ -484,11 +496,11 @@ function button(g: CanvasRenderingContext2D, id: ButtonId, pressed: boolean, hov
 /* ---- Pattern buttons A–D ---- */
 
 /** Caption over the letters. While COPY is armed it says what goes where. */
-function patternCaption(g: CanvasRenderingContext2D, copyArmed: boolean, gridLetter: string): void {
+function patternCaption(g: CanvasRenderingContext2D, copyArmed: boolean, chainWrite: boolean, gridLetter: string): void {
   const a = patternButtonRect(0);
   const d = patternButtonRect(PATTERN_COUNT - 1);
   const x = (a.x + d.x + d.w) / 2;
-  if (!copyArmed) {
+  if (!copyArmed && !chainWrite) {
     smallLabel(g, 'PATTERN  ·  1–4', x, a.y - 21);
     return;
   }
@@ -496,7 +508,7 @@ function patternCaption(g: CanvasRenderingContext2D, copyArmed: boolean, gridLet
   g.textBaseline = 'middle';
   g.font = '800 11px "Helvetica Neue", Arial, sans-serif';
   g.fillStyle = '#d4520f';
-  g.fillText(`COPY ${gridLetter} TO…  1–4`, x, a.y - 21);
+  g.fillText(copyArmed ? `COPY ${gridLetter} TO…  1–4` : 'ADD TO CHAIN…  1–4', x, a.y - 21);
 }
 
 /** Static: the COPY key's name underneath, like PLAY and STOP. */
@@ -537,6 +549,83 @@ function patternButton(g: CanvasRenderingContext2D, slot: number, look: KeyLook,
     g.arc(r.x + r.w / 2 + 4, r.y + r.h - 7, 2, 0, Math.PI * 2);
     g.fill();
   }
+}
+
+/* ---- Chain row ---- */
+
+const CHAIN_DIGIT: DigitStyle = {
+  w: 15,
+  h: 22,
+  t: 3.6,
+  slant: 2,
+  on: '#ff3b1f',
+  off: 'rgba(255,50,25,0.08)',
+  glow: 'rgba(255,50,20,0.9)',
+};
+
+/** Static: the chain window's bezel and dark glass, and faint bar numbers' group marks. */
+function chainChrome(g: CanvasRenderingContext2D): void {
+  const w = CHAIN_WINDOW;
+  roundRect(g, { x: w.x - 4, y: w.y - 4, w: w.w + 8, h: w.h + 8 }, 8);
+  g.fillStyle = '#26282b';
+  g.fill();
+  roundRect(g, w, 5);
+  const glass = g.createLinearGradient(0, w.y, 0, w.y + w.h);
+  glass.addColorStop(0, '#0b0302');
+  glass.addColorStop(1, '#1a0705');
+  g.fillStyle = glass;
+  g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.8)';
+  g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.35)';
+  g.fillRect(w.x - 2, w.y + w.h + 5, w.w + 4, 1);
+  // A faint divider between each group of four bars, like the pad groups.
+  for (const i of [4, 8, 12]) {
+    const a = chainCellRect(i - 1);
+    const b = chainCellRect(i);
+    const x = Math.round((a.x + a.w + b.x) / 2) + 0.5;
+    g.fillStyle = 'rgba(255,80,40,0.14)';
+    g.fillRect(x - 0.5, w.y + 6, 1, w.h - 12);
+  }
+}
+
+/** One cell: a pattern letter, the write cursor, or unlit segments. */
+function chainCell(g: CanvasRenderingContext2D, i: number, cell: ChainCell): void {
+  const r = chainCellRect(i);
+  const ch = cell.slot !== null ? SEGMENT_LETTER['ABCD'[cell.slot]] : cell.cursor ? '_' : ' ';
+  const x = r.x + (r.w - CHAIN_DIGIT.w) / 2 - CHAIN_DIGIT.slant / 2;
+  const y = r.y + (r.h - CHAIN_DIGIT.h) / 2;
+  drawDigit(g, x, y, segmentsFor(ch), CHAIN_DIGIT);
+}
+
+/** CHAIN (write mode, LED) and CLR: small cream keys with their names on them. */
+function chainKey(g: CanvasRenderingContext2D, id: ChainKeyId, down: boolean, hover: boolean): void {
+  const r = keyBody(g, CHAIN_KEYS[id], down, hover);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '800 11px "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = '#26282b';
+  const lx = id === 'chain' ? r.x + r.w / 2 + 7 : r.x + r.w / 2;
+  g.fillText(id === 'chain' ? 'CHAIN' : 'CLR', lx, r.y + r.h / 2 + 1);
+  if (id === 'chain') led(g, r.x + 11, r.y + r.h / 2, 3.4, down ? 1 : 0, 'red');
+}
+
+function drawChain(g: CanvasRenderingContext2D, view: PanelView): void {
+  for (let i = 0; i < view.chainCells.length; i++) chainCell(g, i, view.chainCells[i]);
+  chainKey(g, 'chain', view.chainWrite, view.hoverChainKey === 'chain');
+  chainKey(g, 'clr', view.pressedChainKey === 'clr', view.hoverChainKey === 'clr');
+  // Glass reflection over the cells.
+  const w = CHAIN_WINDOW;
+  g.save();
+  roundRect(g, w, 5);
+  g.clip();
+  const glass = g.createLinearGradient(0, w.y, 0, w.y + w.h);
+  glass.addColorStop(0, 'rgba(255,255,255,0.08)');
+  glass.addColorStop(0.45, 'rgba(255,255,255,0.02)');
+  glass.addColorStop(0.46, 'rgba(255,255,255,0)');
+  g.fillStyle = glass;
+  g.fillRect(w.x, w.y, w.w, w.h);
+  g.restore();
 }
 
 /* ---- Tempo display and knob ---- */
@@ -709,6 +798,7 @@ export function drawStatic(g: CanvasRenderingContext2D): void {
   for (let t = 0; t < TRACKS.length; t++) trackLabel(g, t);
   transportLabels(g);
   copyLabel(g);
+  chainChrome(g);
   tempoChrome(g);
 
   // Corner screws on the metal face.
@@ -739,7 +829,8 @@ export function drawDynamic(g: CanvasRenderingContext2D, view: PanelView): void 
   for (let i = 0; i < PATTERN_COUNT; i++) {
     patternButton(g, i, view.patternKeys[i], view.hoverPattern === i, view.patternsUsed[i] ?? false);
   }
-  patternCaption(g, view.copyArmed, view.gridLetter);
+  patternCaption(g, view.copyArmed, view.chainWrite, view.gridLetter);
+  drawChain(g, view);
   copyKey(g, view.copyArmed, view.hoverCopy);
   display(g, view.displayShows === 'swing' ? view.swing : view.bpm, view.displayShows);
   const tk = KNOBS.tempo;
@@ -817,13 +908,13 @@ function timingLabel(g: CanvasRenderingContext2D, d: DebugView): void {
   g.textBaseline = 'middle';
   g.font = '800 12px "Helvetica Neue", Arial, sans-serif';
   g.fillStyle = '#e8641c';
-  g.fillText('TIMING', r.x + 10, r.y + 11);
+  g.fillText('TIMING', r.x + 10, r.y + 10);
   g.font = '700 10px "Helvetica Neue", Arial, sans-serif';
   g.fillStyle = '#e6e2d8';
-  g.fillText(`SWING ${d.swing}%  ·  +${late.toFixed(1)} ms`, r.x + 10, r.y + 25);
+  g.fillText(`SWING ${d.swing}%  ·  +${late.toFixed(1)} ms`, r.x + 10, r.y + 22);
   g.font = '700 8px "Helvetica Neue", Arial, sans-serif';
   g.fillStyle = d.source === 'scheduled' ? '#6dff7c' : '#8a8e93';
-  g.fillText(d.source === 'scheduled' ? '● SCHEDULED TIMES' : '○ PREDICTED (STOPPED)', r.x + 10, r.y + 38);
+  g.fillText(d.source === 'scheduled' ? '● SCHEDULED TIMES' : '○ PREDICTED (STOPPED)', r.x + 10, r.y + 34);
 }
 
 /** X on the strip for a step plus its offset. */

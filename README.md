@@ -27,6 +27,7 @@ Then open http://localhost:5173.
 | `npm run check:debug` | Headless check: D toggles the debug view, off-beat ticks slide right as the swing knob turns, waveforms drawn, capture mode |
 | `npm run check:patterns` | Headless check: a beat in A, B empty, edits in B, back to A by key and button with the beat intact, keys 1–4 |
 | `npm run check:cue` | Headless check: a key pressed while playing cues its pattern, blinks in time, and takes over at the bar line; records the real output and checks the new pattern is heard on the one (saves `shots/cue-recording.wav`) |
+| `npm run check:chain` | Headless check: CHAIN write mode, letters building up A A B C in the chain window, Backspace, 16-entry limit, CLR, debug strip under the chain row |
 | `npm run check:copy` | Headless check: COPY then a letter; copy A into C, change C, A unchanged; keyboard, cancelling, copying while playing |
 
 The headless checks run Chrome with `--disable-gpu`: headless Chrome's emulated GPU stalls the page for up to a second when the canvas redraws outside a frame, which would make the scheduler skip steps. Set `CHROME_ARGS` to override.
@@ -44,13 +45,17 @@ While playing, pressing another pattern key **cues** it: the current pattern pla
 
 **Copy:** press **COPY** (or **C**), then a pattern key: the pattern on the grid is copied into that slot, replacing what was there, and that slot is selected (or cued, while playing) so you can start changing the copy. The copy is separate: changing it leaves the original alone. While COPY is armed its key stays in with the LED lit and the caption over the letters says what will be copied. **Esc**, COPY again, or the letter already on the grid cancels.
 
+## Pattern chain
+
+The red window under the grid holds the **chain**: up to 16 patterns in play order, one cell under each step column, with B and D shown as **b** and **d** the way seven-segment displays draw them. Press **CHAIN** to turn on write mode (its LED lights and the caption over the letters says ADD TO CHAIN): each pattern key (or 1–4) then adds that letter to the end of the chain, and a cursor marks the next free cell. In write mode the letters don't select or cue anything. **Backspace** removes the last entry, **CLR** empties the chain, and **CHAIN** again or **Esc** leaves write mode. COPY and CHAIN cancel each other. Playback doesn't follow the chain yet.
+
 All sound goes through a limiter whose built-in look-ahead delays everything by about 6 ms. It is the same for every sound, so the timing between hits is unchanged.
 
 ## Debug view
 
 Press **D** (or open with `?debug=1`) to show what is normally invisible:
 
-- **Timing strip** under the grid: a faint line for each step on the straight grid, under its pad, and an orange tick where the step really lands. With swing, every second tick slides right, with an arrow and its delay in ms. While playing, the ticks are measured from the scheduler's actual step times ("SCHEDULED TIMES") and a green cursor sweeps the bar; when stopped they show what the swing rule predicts.
+- **Timing strip** under the chain window: a faint line for each step on the straight grid, under its pad, and an orange tick where the step really lands. With swing, every second tick slides right, with an arrow and its delay in ms. While playing, the ticks are measured from the scheduler's actual step times ("SCHEDULED TIMES") and a green cursor sweeps the bar; when stopped they show what the swing rule predicts.
 - **Waveforms**: each row's label shows a picture of that voice, rendered once offline with the real voice code. Each picture spans the voice's own length, printed in its corner.
 
 It works with `?capture=1` too (it renders offline, so no AudioContext is created).
@@ -87,6 +92,8 @@ The page exposes `window.beatgrid` for headless scripts:
 - `selectPattern(slot)`: press a pattern key by letter or index 0–3; stopped it shows at once, playing it is cued for the next bar line. Returns the letter on the grid
 - `getCuedPattern()`: the letter waiting for the bar line, or `null`
 - `getPatternKeys()`: per key `{ name, selected, cued, led }`, as drawn this frame
+- `getChain()`: the chain as letters, e.g. `"AABC"`; `getChainCells()`: the 16 cells as shown (a letter, `'_'` for the cursor, `''` empty)
+- `getChainWrite()`, `pressChain()`, `pressClear()`: write mode, CHAIN and CLR; `chainKeyCenter('chain' | 'clr')`, `chainKeyBounds(...)`, `chainCellBounds(i)` for the mouse
 - `pressCopy()`, `getCopyArmed()`: the COPY key (arms, or cancels); `copyButtonCenter()`, `copyButtonBounds()` for clicking it
 - `getBankStrings()`: every pattern as strings, keyed by letter
 - `patternButtonCenter(slot)`, `patternButtonBounds(slot)`: where a pattern key is, for clicking it with the mouse

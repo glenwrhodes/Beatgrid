@@ -1,9 +1,10 @@
 import { PATTERN_NAMES, slotOf, type Bank, type KeyLook } from './core/bank';
+import { chainCells, chainToString, type Chain } from './core/chain';
 import { patternToStrings, STEPS, TRACKS, type Pattern } from './core/pattern';
 import { MAX_BPM, MIN_BPM } from './core/tempo';
 import { MAX_SWING, MIN_SWING, swingDelay } from './core/timing';
 import type { Transport } from './transport';
-import { BUTTONS, COPY_BUTTON, knobBounds, padRect, patternButtonRect, PANEL_W, stepX, type ButtonId, type KnobId, type Rect } from './ui/layout';
+import { BUTTONS, CHAIN_KEYS, chainCellRect, COPY_BUTTON, knobBounds, padRect, patternButtonRect, PANEL_W, stepX, type ButtonId, type ChainKeyId, type KnobId, type Rect } from './ui/layout';
 import type { DebugView } from './ui/panel';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -122,6 +123,21 @@ export interface BeatgridHook {
   getCopyArmed(): boolean;
   copyButtonBounds(): Box;
   copyButtonCenter(): { x: number; y: number };
+  /** The chain as letters in play order, e.g. "AABC" ('' when empty). */
+  getChain(): string;
+  /** The 16 cells of the chain window as shown: a letter, '_' for the write cursor, or '' for an empty cell. */
+  getChainCells(): string[];
+  /** Write mode: while on, pattern keys add to the chain instead of selecting. */
+  getChainWrite(): boolean;
+  /** Press CHAIN (toggles write mode); returns whether write mode is on. */
+  pressChain(): boolean;
+  /** Press CLR: empties the chain. */
+  pressClear(): void;
+  /** CHAIN and CLR keys, for clicking them with the mouse. */
+  chainKeyBounds(id: ChainKeyId): Box;
+  chainKeyCenter(id: ChainKeyId): { x: number; y: number };
+  /** Cell `i` (0–15) of the chain window. */
+  chainCellBounds(i: number): Box;
 }
 
 declare global {
@@ -138,6 +154,10 @@ export interface HookDeps {
   getGridSlot: () => number;
   pressCopy: () => boolean;
   getCopyArmed: () => boolean;
+  getChain: () => Chain;
+  getChainWrite: () => boolean;
+  pressChain: () => boolean;
+  pressClear: () => void;
   getCuedSlot: () => number | null;
   getKeyLooks: () => KeyLook[];
   transport: Transport;
@@ -256,5 +276,14 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
     getCopyArmed: deps.getCopyArmed,
     copyButtonBounds: () => toViewport(COPY_BUTTON),
     copyButtonCenter: () => center(toViewport(COPY_BUTTON)),
+    getChain: () => chainToString(deps.getChain()),
+    getChainCells: () =>
+      chainCells(deps.getChain(), deps.getChainWrite()).map((c) => (c.slot !== null ? PATTERN_NAMES[c.slot] : c.cursor ? '_' : '')),
+    getChainWrite: deps.getChainWrite,
+    pressChain: deps.pressChain,
+    pressClear: deps.pressClear,
+    chainKeyBounds: (id) => toViewport(CHAIN_KEYS[id]),
+    chainKeyCenter: (id) => center(toViewport(CHAIN_KEYS[id])),
+    chainCellBounds: (i) => toViewport(chainCellRect(i)),
   };
 }

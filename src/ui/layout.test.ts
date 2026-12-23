@@ -17,6 +17,12 @@ import {
   patternButtonRect,
   COPY_BUTTON,
   hitCopyButton,
+  CHAIN_KEYS,
+  CHAIN_WINDOW,
+  chainCellRect,
+  hitChainKey,
+  LABEL_X,
+  LABEL_W,
   hitPad,
   padRect,
   PANEL_H,
@@ -166,5 +172,35 @@ describe('copy key', () => {
     expect(hitCopyButton(c.x + c.w / 2, c.y + c.h / 2)).toBe(true);
     expect(hitPatternButton(c.x + c.w / 2, c.y + c.h / 2)).toBeNull();
     expect(hitCopyButton(d.x + d.w / 2, d.y + d.h / 2)).toBe(false);
+  });
+});
+
+describe('chain row', () => {
+  it('sits between the grid and the timing strip, clear of both and of the footer', () => {
+    const last = padRect(GRID_ROWS - 1, 0);
+    expect(CHAIN_WINDOW.y).toBeGreaterThan(last.y + last.h + 16); // below the grid's well
+    expect(STRIP.y).toBeGreaterThanOrEqual(CHAIN_WINDOW.y + CHAIN_WINDOW.h + 6);
+    expect(STRIP.y + STRIP.h).toBeLessThan(PANEL_H - 40 - 4);
+  });
+
+  it('puts each of the 16 cells under its step column, inside the window', () => {
+    for (let i = 0; i < 16; i++) {
+      const c = chainCellRect(i);
+      const p = padRect(0, i);
+      expect(c.x + c.w / 2).toBe(p.x + p.w / 2);
+      expect(c.x).toBeGreaterThanOrEqual(CHAIN_WINDOW.x);
+      expect(c.x + c.w).toBeLessThanOrEqual(CHAIN_WINDOW.x + CHAIN_WINDOW.w);
+    }
+  });
+
+  it('has CHAIN and CLR in the label column, each hit only on itself', () => {
+    const { chain, clr } = CHAIN_KEYS;
+    expect(chain.x).toBe(LABEL_X);
+    expect(clr.x + clr.w).toBe(LABEL_X + LABEL_W);
+    expect(clr.x).toBeGreaterThan(chain.x + chain.w);
+    expect(hitChainKey(chain.x + chain.w / 2, chain.y + chain.h / 2)).toBe('chain');
+    expect(hitChainKey(clr.x + clr.w / 2, clr.y + clr.h / 2)).toBe('clr');
+    expect(hitChainKey(chain.x + chain.w + 3, chain.y + 5)).toBeNull();
+    expect(hitPad(chain.x + 10, chain.y + 10)).toBeNull();
   });
 });

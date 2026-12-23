@@ -2,6 +2,7 @@ import { AudioEngine, CaptureEngine } from './audio/engine';
 import { renderWaveforms, type Waveform } from './audio/waveforms';
 import { cursorPosition, measuredOffsets, predictedOffsets } from './core/debug';
 import { copyPattern, emptyBank, keyLooks, PATTERN_COUNT, PATTERN_NAMES, selectPattern, setPatternAt, type Bank } from './core/bank';
+import { appendToChain, chainCells, removeLast, type Chain } from './core/chain';
 import { countSteps, toggleStep, type Pattern } from './core/pattern';
 import { clampKnob, dragKnobValue, SWING_KNOB, TEMPO_KNOB, type KnobSpec } from './core/tempo';
 import { DEFAULT_BPM, DEFAULT_SWING, stepDuration } from './core/timing';
@@ -10,6 +11,7 @@ import { Transport } from './transport';
 import {
   fitPanel,
   hitButton,
+  hitChainKey,
   hitCopyButton,
   hitKnob,
   hitPad,
@@ -17,6 +19,7 @@ import {
   PANEL_H,
   PANEL_W,
   type ButtonId,
+  type ChainKeyId,
   type KnobId,
   type PadHit,
 } from './ui/layout';
@@ -55,6 +58,12 @@ let hoverPattern: number | null = null;
 let hoverCopy = false;
 /** COPY was pressed: the next letter receives the pattern on the grid. */
 let copyArmed = false;
+/** The pattern chain (slots in play order). Shown under the grid; playback follows it from step 7b. */
+let chain: Chain = [];
+/** CHAIN pressed: letter presses add to the chain instead of selecting. */
+let chainWrite = false;
+let hoverChainKey: ChainKeyId | null = null;
+let pressedChainKey: ChainKeyId | null = null;
 /** Knob being dragged: where the drag began, in screen pixels, and the value then. */
 let drag: { id: KnobId; pointerId: number; startY: number; startValue: number } | null = null;
 /** Debug view: timing strip and waveform pictures. D toggles it; ?debug=1 starts with it on. */
@@ -128,6 +137,12 @@ function setSwing(value: number): number {
  */
 function pressSlot(slot: number): number {
   if (Number.isInteger(slot) && slot >= 0 && slot < PATTERN_COUNT) {
+    if (chainWrite) {
+      // Write mode: the letter goes on the end of the chain; nothing else changes.
+      chain = appendToChain(chain, slot);
+      render();
+      return gridSlot();
+    }
     if (copyArmed) {
       copyArmed = false;
       // Copying onto the pattern on the grid would change nothing: just cancel.
@@ -150,8 +165,23 @@ function pressSlot(slot: number): number {
  */
 function pressCopy(): boolean {
   copyArmed = !copyArmed;
+  if (copyArmed) chainWrite = false;
   render();
   return copyArmed;
+}
+
+/** CHAIN: turns write mode on or off. While on, letter presses add to the chain. */
+function pressChain(): boolean {
+  chainWrite = !chainWrite;
+  if (chainWrite) copyArmed = false;
+  render();
+  return chainWrite;
+}
+
+/** CLR: empties the chain (write mode stays as it was). */
+function pressClear(): void {
+  chain = [];
+  render();
 }
 
 function cancelCopy(): void {
@@ -208,6 +238,10 @@ function render(): void {
     copyArmed,
     hoverCopy,
     gridLetter: PATTERN_NAMES[gridSlot()],
+    chainCells: chainCells(chain, chainWrite),
+    chainWrite,
+    hoverChainKey,
+    pressedChainKey,
   });
 }
 
@@ -303,6 +337,13 @@ canvas.addEventListener('pointerdown', (e) => {
     pressCopy();
     return;
   }
+  const chainKey = hitChainKey(x, y);
+  if (chainKey) {
+    pressedChainKey = chainKey;
+    if (chainKey === 'chain') pressChain();
+    else pressClear();
+    return;
+  }
   const hit = hitPad(x, y);
   if (!hit) return;
   bank = setPatternAt(bank, gridSlot(), toggleStep(pattern(), hit.track, hit.step));
@@ -320,6 +361,10 @@ function endDrag(e: PointerEvent): void {
 
 window.addEventListener('pointerup', (e) => {
   endDrag(e);
+  if (pressedChainKey) {
+    pressedChainKey = null;
+    render();
+  }
   if (pressed) {
     pressed = null;
     render();
@@ -339,8 +384,17 @@ canvas.addEventListener('pointermove', (e) => {
   const knobId = hitKnob(x, y);
   const slot = hitPatternButton(x, y);
   const copy = hitCopyButton(x, y);
-  canvas.style.cursor = knobId ? 'ns-resize' : hit || btn || slot !== null || copy ? 'pointer' : 'default';
-  if (!samePad(hit, hover) || btn !== hoverButton || knobId !== hoverKnob || slot !== hoverPattern || copy !== hoverCopy) {
+  const chainKey = hitChainKey(x, y);
+  canvas.style.cursor = knobId ? 'ns-resize' : hit || btn || slot !== null || copy || chainKey ? 'pointer' : 'default';
+  if (
+    !samePad(hit, hover) ||
+    btn !== hoverButton ||
+    knobId !== hoverKnob ||
+    slot !== hoverPattern ||
+    copy !== hoverCopy ||
+    chainKey !== hoverChainKey
+  ) {
+    hoverChainKey = chainKey;
     hover = hit;
     hoverButton = btn;
     hoverKnob = knobId;
@@ -351,7 +405,8 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 canvas.addEventListener('pointerleave', () => {
-  if (hover || hoverButton || hoverKnob || hoverPattern !== null || hoverCopy) {
+  if (hover || hoverButton || hoverKnob || hoverPattern !== null || hoverCopy || hoverChainKey) {
+    hoverChainKey = null;
     hover = null;
     hoverButton = null;
     hoverKnob = null;
@@ -394,6 +449,11 @@ window.addEventListener('keydown', (e) => {
     pressCopy();
   } else if (e.code === 'Escape') {
     cancelCopy();
+    if (chainWrite) pressChain();
+  } else if (e.code === 'Backspace' && chainWrite) {
+    e.preventDefault();
+    chain = removeLast(chain);
+    render();
   } else {
     // 1–4 (top row or keypad) pick pattern A–D. Not A–D: D is the debug view.
     const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
@@ -409,6 +469,10 @@ installHook(canvas, {
   getGridSlot: gridSlot,
   pressCopy,
   getCopyArmed: () => copyArmed,
+  getChain: () => chain,
+  getChainWrite: () => chainWrite,
+  pressChain,
+  pressClear,
   getCuedSlot: () => transport.cuedSlot(),
   getKeyLooks: () => keyLooks(gridSlot(), transport.cuedSlot(), transport.playhead()),
   transport,
