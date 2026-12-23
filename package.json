@@ -23,7 +23,8 @@
     "check:cue": "node scripts/check-cue.mjs",
     "check:copy": "node scripts/check-copy.mjs",
     "check:chain": "node scripts/check-chain.mjs",
-    "check:chain-play": "node scripts/check-chain-play.mjs"
+    "check:chain-play": "node scripts/check-chain-play.mjs",
+    "check:export": "node scripts/check-export.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.66.1",

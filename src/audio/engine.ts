@@ -1,5 +1,6 @@
 import { TRACK_COUNT } from '../core/pattern';
 import type { Engine } from '../transport';
+import { buildMaster, LIMITER_SETTLE } from './master';
 import { recordNode, type Recording } from './recorder';
 import { TRACK_VOICES } from './voices';
 
@@ -22,28 +23,25 @@ export class AudioEngine implements Engine {
   async start(): Promise<void> {
     if (!this.ctx) {
       const ctx = new AudioContext({ latencyHint: 'interactive' });
-      const master = ctx.createGain();
-      // All six voices at once reach ~2.1 raw; this plus the limiter keeps
-      // a full step under full scale.
-      master.gain.value = 0.7;
-      // A fast limiter so stacked hits don't clip.
-      const limiter = ctx.createDynamicsCompressor();
-      limiter.threshold.value = -3;
-      limiter.knee.value = 0;
-      limiter.ratio.value = 20;
-      limiter.attack.value = 0.002;
-      limiter.release.value = 0.08;
+      // The same master chain the WAV export renders through.
+      const master = buildMaster(ctx);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 2048;
-      master.connect(limiter).connect(ctx.destination);
-      limiter.connect(analyser);
+      master.output.connect(ctx.destination);
+      master.output.connect(analyser);
       this.ctx = ctx;
-      this.master = master;
+      this.master = master.input;
       this.analyser = analyser;
-      this.output = limiter;
+      this.output = master.output;
       this.meterBuf = new Float32Array(analyser.fftSize);
     }
     if (this.ctx.state !== 'running') await this.ctx.resume();
+    // A brand-new context: give the limiter time to settle before step 1, or
+    // the first kick after page load comes out ~0.5 dB quiet. Only the first
+    // Play waits (about 0.1 s); later the context has long been running.
+    const ctx = this.ctx;
+    const giveUp = performance.now() + 1000;
+    while (ctx.currentTime < LIMITER_SETTLE && performance.now() < giveUp) await new Promise((r) => setTimeout(r, 10));
   }
 
   now(): number {

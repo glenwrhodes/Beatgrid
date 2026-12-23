@@ -40,13 +40,27 @@ function softClip(ctx: BaseAudioContext): Float32Array<ArrayBuffer> {
   return c;
 }
 
+/**
+ * An oscillator swept from `f0` starting at `t`. Its resting frequency is set
+ * to `f0` too: in Chrome, an oscillator whose frequency is set only by an
+ * event at its start time runs at the default 440 Hz for the part of the
+ * render block before `t`, so the sweep starts at a different phase depending
+ * on where in the 128-sample block `t` falls — the same hit sounded different
+ * from one step to the next (correlation down to ~0 between two kicks).
+ */
+function sweptOsc(ctx: BaseAudioContext, type: OscillatorType, f0: number, t: number): OscillatorNode {
+  const o = ctx.createOscillator();
+  o.type = type;
+  o.frequency.value = f0;
+  o.frequency.setValueAtTime(f0, t);
+  return o;
+}
+
 /** Kick: a sine whose pitch drops fast from ~160 Hz to ~45 Hz, plus a short click. */
 export function kick(ctx: BaseAudioContext, out: AudioNode, t: number, velocity = 1): AudioScheduledSourceNode[] {
   const decay = 0.5;
 
-  const body = ctx.createOscillator();
-  body.type = 'sine';
-  body.frequency.setValueAtTime(165, t);
+  const body = sweptOsc(ctx, 'sine', 165, t);
   body.frequency.exponentialRampToValueAtTime(58, t + 0.06);
   body.frequency.exponentialRampToValueAtTime(45, t + decay);
 
@@ -91,9 +105,7 @@ export function snare(ctx: BaseAudioContext, out: AudioNode, t: number, velocity
   headAmp.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
   headAmp.connect(out);
   for (const f of [185, 330]) {
-    const o = ctx.createOscillator();
-    o.type = 'triangle';
-    o.frequency.setValueAtTime(f * 1.25, t);
+    const o = sweptOsc(ctx, 'triangle', f * 1.25, t);
     o.frequency.exponentialRampToValueAtTime(f, t + 0.03);
     o.connect(headAmp);
     o.start(t);
@@ -236,9 +248,7 @@ export function openHat(ctx: BaseAudioContext, out: AudioNode, t: number, veloci
 /** Low tom: a sine dropping from ~150 Hz to ~95 Hz, with a soft stick attack. */
 export function tom(ctx: BaseAudioContext, out: AudioNode, t: number, velocity = 1): AudioScheduledSourceNode[] {
   const decay = 0.45;
-  const body = ctx.createOscillator();
-  body.type = 'sine';
-  body.frequency.setValueAtTime(150, t);
+  const body = sweptOsc(ctx, 'sine', 150, t);
   body.frequency.exponentialRampToValueAtTime(100, t + 0.08);
   body.frequency.exponentialRampToValueAtTime(92, t + decay);
   const amp = ctx.createGain();

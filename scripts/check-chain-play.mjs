@@ -7,6 +7,7 @@
 // ear alone: where hits start in each bar, and how bright they are.
 // Saves shots/chain-recording.wav.
 import { writeFileSync } from 'node:fs';
+import { describeBars, soundOf } from './audio.mjs';
 import { expectEqual, run, shotPath, wav16 } from './harness.mjs';
 
 function expect(cond, label) {
@@ -110,20 +111,6 @@ await run(async ({ open }) => {
   const sr = rec.sampleRate;
   const x = rec.samples;
   const idx = (t) => Math.round((t - rec.startTime) * sr);
-  const energy = (a, b) => {
-    let e = 0;
-    for (let i = Math.max(1, a); i < Math.min(x.length, b); i++) e += x[i] * x[i];
-    return e / Math.max(1, b - a);
-  };
-  const brightness = (a, b) => {
-    let e = 0;
-    let d = 0;
-    for (let i = Math.max(1, a); i < Math.min(x.length, b); i++) {
-      e += x[i] * x[i];
-      d += (x[i] - x[i - 1]) ** 2;
-    }
-    return e > 0 ? Math.sqrt(d / e) : 0;
-  };
   // The output delay (the limiter's look-ahead), measured on the first hit.
   let delay = NaN;
   for (let i = Math.max(0, idx(first.time - 0.01)); i < idx(first.time + 0.04); i++) {
@@ -135,25 +122,10 @@ await run(async ({ open }) => {
   expect(delay >= 0 && delay < 0.01, `first hit heard ${(delay * 1000).toFixed(2)} ms after its scheduled time (the limiter's look-ahead)`);
 
   // Per bar: on which steps a hit starts (energy jumps), and how bright the hits are.
-  const ms = (m) => Math.round((m / 1000) * sr);
-  const bars = [];
-  for (let k = 0; ; k++) {
-    const barStart = first.time + k * BAR + delay;
-    if (idx(barStart + BAR) >= x.length) break;
-    let print = '';
-    const bright = [];
-    for (let s = 0; s < 16; s++) {
-      const i = idx(barStart + s * STEP);
-      const before = energy(i - ms(15), i - ms(1));
-      const after = energy(i + ms(1), i + ms(21));
-      const hit = after > 1e-4 && after > 8 * before;
-      print += hit ? 'x' : '.';
-      if (hit) bright.push(brightness(i + ms(1), i + ms(21)));
-    }
-    const b = bright.reduce((a, v) => a + v, 0) / Math.max(1, bright.length);
-    bars.push({ bar: k + 1, print, bright: b });
-  }
-  const sound = (b) => (b < 0.1 ? 'kick (dark)' : b < 0.8 ? 'clap' : 'hi-hat (bright)');
+  let wholeBars = 0;
+  while (idx(first.time + (wholeBars + 1) * BAR + delay) < x.length) wholeBars++;
+  const bars = describeBars(x, sr, (k) => idx(first.time + k * BAR + delay), wholeBars, STEP);
+  const sound = soundOf;
   console.log('what each bar sounds like (from the recording only):');
   for (const b of bars) console.log(`  bar ${b.bar}: hits ${b.print}  brightness ${b.bright.toFixed(2)}  ${sound(b.bright)}`);
 

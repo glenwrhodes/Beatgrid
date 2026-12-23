@@ -4,7 +4,7 @@ import { DEFAULT_SWING, StepSequencer } from './core/timing';
 
 /** What the transport needs from a sound engine (real audio or silent capture). */
 export interface Engine {
-  readonly mode: 'audio' | 'capture';
+  readonly mode: 'audio' | 'capture' | 'offline';
   /** Get ready to play (e.g. resume the AudioContext). */
   start(): Promise<void>;
   /** Clock used for scheduling, in seconds. */

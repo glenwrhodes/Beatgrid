@@ -140,6 +140,28 @@ export interface BeatgridHook {
   chainKeyCenter(id: ChainKeyId): { x: number; y: number };
   /** Cell `i` (0–15) of the chain window. */
   chainCellBounds(i: number): Box;
+  /**
+   * Render the chain offline (one pass, through the same voices and master
+   * chain as live playback) and encode it as a 16-bit stereo WAV. Uses the
+   * current patterns, chain, tempo and swing; without a chain, one bar of the
+   * pattern on the grid. Beat 1 is at sample 0 (the limiter's look-ahead,
+   * `trimmedFrames`, is cut off); the ring-out after the last bar is kept.
+   * Works in capture mode too. `base64` is the whole file.
+   */
+  exportWav(opts?: { sampleRate?: number }): Promise<{
+    base64: string;
+    bytes: number;
+    sampleRate: number;
+    channels: number;
+    bars: number;
+    barSeconds: number;
+    seconds: number;
+    trimmedFrames: number;
+    hits: number;
+    chain: string;
+    bpm: number;
+    swing: number;
+  }>;
 }
 
 declare global {
@@ -159,6 +181,10 @@ export interface HookDeps {
   getChain: () => Chain;
   getChainWrite: () => boolean;
   getChainPosition: () => number | null;
+  exportWav: (sampleRate?: number) => Promise<{
+    bytes: Uint8Array;
+    info: { sampleRate: number; bars: number; barFrames: number; trimmedFrames: number; hits: number };
+  }>;
   pressChain: () => boolean;
   pressClear: () => void;
   getCuedSlot: () => number | null;
@@ -182,6 +208,12 @@ export interface HookDeps {
   setDebug: (on: boolean) => boolean;
   debugView: () => DebugView;
   waveformsReady: () => boolean;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
 }
 
 /** A slot given as a letter or an index; throws for anything that isn't A–D / 0–3. */
@@ -295,5 +327,22 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
     chainKeyBounds: (id) => toViewport(CHAIN_KEYS[id]),
     chainKeyCenter: (id) => center(toViewport(CHAIN_KEYS[id])),
     chainCellBounds: (i) => toViewport(chainCellRect(i)),
+    exportWav: async (opts = {}) => {
+      const { bytes, info } = await deps.exportWav(opts.sampleRate);
+      return {
+        base64: toBase64(bytes),
+        bytes: bytes.length,
+        sampleRate: info.sampleRate,
+        channels: 2,
+        bars: info.bars,
+        barSeconds: info.barFrames / info.sampleRate / info.bars,
+        seconds: (bytes.length - 44) / 4 / info.sampleRate,
+        trimmedFrames: info.trimmedFrames,
+        hits: info.hits,
+        chain: chainToString(deps.getChain()),
+        bpm: deps.getTempo(),
+        swing: deps.getSwing(),
+      };
+    },
   };
 }

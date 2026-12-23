@@ -29,6 +29,7 @@ Then open http://localhost:5173.
 | `npm run check:cue` | Headless check: a key pressed while playing cues its pattern, blinks in time, and takes over at the bar line; records the real output and checks the new pattern is heard on the one (saves `shots/cue-recording.wav`) |
 | `npm run check:chain` | Headless check: CHAIN write mode, letters building up A A B C in the chain window, Backspace, 16-entry limit, CLR, debug strip under the chain row |
 | `npm run check:chain-play` | Headless check: a chain of A A B C plays bar by bar with the cell lit and the grid following; records the real output and tells the bars apart by their hits and brightness (saves `shots/chain-recording.wav`) |
+| `npm run check:export` | Headless check: the WAV export's format, beat 1 on sample 0, ring-out, bars A A B C, swing to the sample, the same kick everywhere; then the chain recorded live and the export compared bar for bar (saves `shots/export-chain.wav`, `shots/export-live.wav`) |
 | `npm run check:copy` | Headless check: COPY then a letter; copy A into C, change C, A unchanged; keyboard, cancelling, copying while playing |
 
 The headless checks run Chrome with `--disable-gpu`: headless Chrome's emulated GPU stalls the page for up to a second when the canvas redraws outside a frame, which would make the scheduler skip steps. Set `CHROME_ARGS` to override.
@@ -52,7 +53,18 @@ The red window under the grid holds the **chain**: up to 16 patterns in play ord
 
 **Playing a chain:** when the chain isn't empty, Play starts at its first cell and each bar plays the next one, looping back to the start after the last. The cell being heard glows, and the grid and the pattern keys show its pattern, changing as the running light reaches step 1. While a chain plays, the chain decides every bar, so pattern keys don't cue anything (in write mode they still add to the chain). Changes to the chain while playing count from the next bar line. CLR while playing leaves the current pattern playing, with cueing back as normal. Stop leaves the grid on the pattern last heard; Play starts the chain from the top again. With an empty chain, playback works as before.
 
-All sound goes through a limiter whose built-in look-ahead delays everything by about 6 ms. It is the same for every sound, so the timing between hits is unchanged.
+All sound goes through a limiter whose built-in look-ahead delays everything by about 6 ms. It is the same for every sound, so the timing between hits is unchanged. The limiter also needs ~0.1 s of silence to settle after the audio starts, so the very first Play after loading the page waits until it has (about 0.1 s longer than later Plays).
+
+## WAV export
+
+The export renders the chain offline and encodes it as a 16-bit stereo WAV (44.1 kHz by default). It goes through the same code as live playback, so the file sounds like the chain playing:
+
+- **The same master chain:** `buildMaster(ctx)` in `src/audio/master.ts` builds the gain and limiter for both.
+- **The same sequencer:** the export drives the real `Transport` (its `StepSequencer`, swing rule, chain and bar logic) on a virtual clock (`src/exportPlan.ts`), triggering the same voices into an `OfflineAudioContext` (`src/audio/render.ts`).
+- **What's in the file:** one pass of the chain from Play, or one bar of the pattern on the grid when there's no chain, at the current tempo and swing, followed by the ring-out of the last hits until it is silent at 16 bits.
+- **Beat 1 is on sample 0:** the limiter's look-ahead is measured at the export's sample rate (a click is sent through the real chain) and that many samples are cut from the start, so the bars line up with a sequencer's grid. The limiter is also given time to settle in silence before beat 1, as it has live.
+
+No sound plays and no live AudioContext is needed, so it works in capture mode too. A button for it comes next; for now it is reached through `window.beatgrid.exportWav()`.
 
 ## Debug view
 
@@ -81,6 +93,7 @@ The page exposes `window.beatgrid` for headless scripts:
 - `getPlayhead()`: step under the running light (0–15), or -1 when stopped
 - `getStats()`: trigger count per track and the AudioContext state
 - `getOutputPeak()`: loudest output sample in the last ~45 ms
+- `exportWav({ sampleRate? })`: renders and encodes the export (see above) and returns `{ base64, bytes, sampleRate, channels, bars, barSeconds, seconds, trimmedFrames, hits, chain, bpm, swing }`, where `base64` is the whole WAV file
 - `recordOutput(seconds)`: audio mode only; records what goes to the speakers, sample by sample. `startTime` is the audio-clock time of the first sample, on the same clock as `getScheduledSteps()`, and `gaps` counts missing blocks (should be 0)
 - `getTempo()`, `setTempo(bpm)`, `tempoRange`: the tempo; `setTempo` rounds, clamps to 60–200 and returns the value used
 - `getSwing()`, `setSwing(percent)`, `swingRange`: the swing; `setSwing` rounds, clamps to 50–75 and returns the value used

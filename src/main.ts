@@ -1,4 +1,5 @@
 import { AudioEngine, CaptureEngine } from './audio/engine';
+import { exportWav } from './audio/render';
 import { renderWaveforms, type Waveform } from './audio/waveforms';
 import { cursorPosition, measuredOffsets, predictedOffsets } from './core/debug';
 import { copyPattern, emptyBank, keyLooks, PATTERN_COUNT, PATTERN_NAMES, selectPattern, setPatternAt, type Bank } from './core/bank';
@@ -473,6 +474,10 @@ installHook(canvas, {
   getChain: () => chain,
   getChainWrite: () => chainWrite,
   getChainPosition: () => transport.shownChainPos(),
+  // The export reads exactly what Play would: the patterns, the chain (or the
+  // pattern on the grid without one), the tempo and the swing.
+  exportWav: (sampleRate?: number) =>
+    exportWav({ patterns: bank.patterns, chain, startSlot: gridSlot(), bpm, swing }, sampleRate),
   pressChain,
   pressClear,
   getCuedSlot: () => transport.cuedSlot(),
