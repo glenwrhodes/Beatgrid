@@ -89,6 +89,14 @@ describe('pad grid', () => {
     expect(DISPLAY.w).toBeGreaterThanOrEqual(3 * DIGIT_PITCH);
   });
 
+  it('puts the swing knob beside the tempo knob with room for both scales', () => {
+    const s = KNOBS.swing;
+    expect(hitKnob(s.cx, s.cy)).toBe('swing');
+    expect(s.cx - KNOBS.tempo.cx).toBeGreaterThan(2 * (KNOB_R + 20));
+    expect(hitButton(s.cx, s.cy)).toBeNull();
+    expect(s.cx + KNOB_R + 30).toBeLessThan(BUTTONS.play.x);
+  });
+
   it('fits on the metal face', () => {
     const last = padRect(GRID_ROWS - 1, GRID_COLS - 1);
     expect(last.x + last.w).toBe(GRID_X + GRID_W);

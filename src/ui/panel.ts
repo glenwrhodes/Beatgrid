@@ -1,5 +1,6 @@
 import { STEPS, TRACKS, type Pattern } from '../core/pattern';
 import { KNOB_SWEEP, knobAngle, MAX_BPM, MIN_BPM } from '../core/tempo';
+import { MAX_SWING, MIN_SWING } from '../core/timing';
 import { displayText, drawDigit, segmentsFor, type DigitStyle } from './sevenSegment';
 import {
   BUTTONS,
@@ -38,6 +39,10 @@ export interface PanelView {
   /** Hit flash per pad (track * 16 + step), 0..1. */
   flashes: Float32Array;
   bpm: number;
+  /** Swing in percent, 50 (straight) to 75. */
+  swing: number;
+  /** What the red display is showing right now. */
+  displayShows: 'tempo' | 'swing';
   /** Knob under the pointer or being dragged. */
   activeKnob: KnobId | null;
 }
@@ -467,10 +472,15 @@ function tempoChrome(g: CanvasRenderingContext2D): void {
   g.stroke();
   g.fillStyle = 'rgba(255,255,255,0.35)';
   g.fillRect(d.x - 2, d.y + d.h + 5, d.w + 4, 1);
-  smallLabel(g, 'TEMPO  ·  BPM', d.x + d.w / 2, d.y - 14);
 
-  // Knob scale: ticks round the sweep, min and max printed at the ends.
-  const k = KNOBS.tempo;
+  knobScale(g, 'tempo', String(MIN_BPM), String(MAX_BPM), 'TEMPO');
+  knobScale(g, 'swing', `${MIN_SWING}%`, `${MAX_SWING}%`, 'SWING');
+}
+
+/** Ticks round a knob's sweep, its end values, and its name underneath. */
+function knobScale(g: CanvasRenderingContext2D, id: KnobId, minText: string, maxText: string, name: string): void {
+  const k = KNOBS[id];
+  const d = DISPLAY;
   g.strokeStyle = '#4a4d51';
   g.lineWidth = 1.5;
   for (let i = 0; i <= 10; i++) {
@@ -487,15 +497,19 @@ function tempoChrome(g: CanvasRenderingContext2D): void {
   g.textBaseline = 'middle';
   const end = KNOB_R + 17;
   g.textAlign = 'right';
-  g.fillText(String(MIN_BPM), k.cx + Math.sin(-KNOB_SWEEP) * end + 4, k.cy - Math.cos(-KNOB_SWEEP) * end + 4);
+  g.fillText(minText, k.cx + Math.sin(-KNOB_SWEEP) * end + 4, k.cy - Math.cos(-KNOB_SWEEP) * end + 4);
   g.textAlign = 'left';
-  g.fillText(String(MAX_BPM), k.cx + Math.sin(KNOB_SWEEP) * end - 4, k.cy - Math.cos(KNOB_SWEEP) * end + 4);
-  smallLabel(g, 'TEMPO', k.cx, d.y + d.h + 16, true);
+  g.fillText(maxText, k.cx + Math.sin(KNOB_SWEEP) * end - 4, k.cy - Math.cos(KNOB_SWEEP) * end + 4);
+  smallLabel(g, name, k.cx, d.y + d.h + 16, true);
 }
 
-function tempoDisplay(g: CanvasRenderingContext2D, bpm: number): void {
+/** The red display: the tempo, or the swing while the swing knob is being turned. */
+function display(g: CanvasRenderingContext2D, value: number, shows: 'tempo' | 'swing'): void {
   const d = DISPLAY;
-  const text = displayText(bpm, 3);
+  // The label above says which value is showing (drawn over the metal, so it
+  // lives in the dynamic layer).
+  smallLabel(g, shows === 'tempo' ? 'TEMPO  ·  BPM' : 'SWING  ·  %', d.x + d.w / 2, d.y - 14);
+  const text = displayText(value, 3);
   const total = 2 * DIGIT_PITCH + DIGIT_W;
   const x0 = d.x + (d.w - total) / 2 - DIGIT_STYLE.slant / 2;
   const y0 = d.y + (d.h - DIGIT_H) / 2;
@@ -617,7 +631,9 @@ export function drawDynamic(g: CanvasRenderingContext2D, view: PanelView): void 
   }
   button(g, 'play', view.playing, view.hoverButton === 'play', view.playing);
   button(g, 'stop', view.pressed === 'stop', view.hoverButton === 'stop', false);
-  tempoDisplay(g, view.bpm);
+  display(g, view.displayShows === 'swing' ? view.swing : view.bpm, view.displayShows);
   const tk = KNOBS.tempo;
   knob(g, tk.cx, tk.cy, knobAngle(view.bpm, MIN_BPM, MAX_BPM), view.activeKnob === 'tempo');
+  const sk = KNOBS.swing;
+  knob(g, sk.cx, sk.cy, knobAngle(view.swing, MIN_SWING, MAX_SWING), view.activeKnob === 'swing');
 }

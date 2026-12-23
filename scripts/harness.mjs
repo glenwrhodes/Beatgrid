@@ -23,7 +23,12 @@ export function shotPath(name) {
 export async function run(fn) {
   const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: 'error' });
   await server.listen();
-  const browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  // --disable-gpu: headless Chrome's emulated GPU stalls the page for 0.2–1 s
+  // when the canvas is redrawn outside a frame, which freezes the scheduler
+  // and skips steps. A real browser with a real GPU doesn't do this, so the
+  // checks use plain software drawing. Override with CHROME_ARGS.
+  const args = (process.env.CHROME_ARGS ?? '--disable-gpu').split(' ').filter(Boolean);
+  const browser = await chromium.launch({ executablePath: CHROME, headless: true, args });
   const errors = [];
   const open = async ({ viewport = { width: 1328, height: 768 }, scale = 1, query = '', init } = {}) => {
     const page = await browser.newPage({ viewport, deviceScaleFactor: scale });

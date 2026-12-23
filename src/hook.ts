@@ -1,5 +1,6 @@
 import { patternToStrings, STEPS, TRACKS, type Pattern } from './core/pattern';
 import { MAX_BPM, MIN_BPM } from './core/tempo';
+import { MAX_SWING, MIN_SWING, swingDelay } from './core/timing';
 import type { Transport } from './transport';
 import { BUTTONS, knobBounds, padRect, PANEL_W, type ButtonId, type KnobId, type Rect } from './ui/layout';
 
@@ -31,8 +32,19 @@ export interface BeatgridHook {
   isPlaying(): boolean;
   /** Step under the running light (0..15), or -1 when stopped. */
   getPlayhead(): number;
-  /** Times each track has been triggered since load, and the audio state. */
-  getStats(): { triggers: number[]; audio: string };
+  /**
+   * Times each track has been triggered since load, the audio state, and
+   * scheduler health: steps skipped or sent late because the page stalled,
+   * and the longest gap between scheduler ticks (seconds).
+   */
+  getStats(): {
+    triggers: number[];
+    audio: string;
+    skippedSteps: number;
+    lateSteps: number;
+    maxTickGap: number;
+    maxTickGapPage: number;
+  };
   /** Loudest output sample in the last ~45 ms (0..1). Always 0 in capture mode. */
   getOutputPeak(): number;
   /** Tempo range: whole BPM from min to max. */
@@ -40,7 +52,21 @@ export interface BeatgridHook {
   getTempo(): number;
   /** Set the tempo (clamped and rounded); returns the tempo now in use. Takes effect from the next step. */
   setTempo(bpm: number): number;
-  /** Tempo knob position, for dragging it with the mouse (drag up = faster, 2 px per BPM). */
+  /** Swing range in whole percent: 50 is straight, 75 a heavy shuffle. */
+  swingRange: { min: number; max: number };
+  getSwing(): number;
+  /** Set the swing (clamped and rounded); returns the swing now in use. Takes effect from the next step. */
+  setSwing(percent: number): number;
+  /** Seconds each 16th is delayed at a given swing (default: now) and tempo — the app's own timing rule. */
+  swingDelay(step: number, swing?: number, bpm?: number): number;
+  /** What the red display shows right now: the tempo, or the swing while it is being turned. */
+  getDisplay(): { shows: 'tempo' | 'swing'; value: number };
+  /** The last ~32 scheduled steps and their start times on the audio (or capture) clock, swing included. */
+  getScheduledSteps(): { step: number; time: number }[];
+  /**
+   * Knob position, for dragging it with the mouse. Drag up to increase:
+   * tempo 2 px per BPM, swing 4 px per percent (Shift for finer).
+   */
   knobBounds(id: KnobId): Box;
   knobCenter(id: KnobId): { x: number; y: number };
 }
@@ -59,6 +85,9 @@ export interface HookDeps {
   stop: () => void;
   getTempo: () => number;
   setTempo: (bpm: number) => number;
+  getSwing: () => number;
+  setSwing: (percent: number) => number;
+  getDisplay: () => { shows: 'tempo' | 'swing'; value: number };
 }
 
 export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
@@ -87,11 +116,27 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
       transport.tick();
       return transport.playhead();
     },
-    getStats: () => ({ triggers: [...engine.triggers], audio: engine.contextState }),
+    getStats: () => {
+      const h = transport.health();
+      return {
+        triggers: [...engine.triggers],
+        audio: engine.contextState,
+        skippedSteps: h.skipped,
+        lateSteps: h.late,
+        maxTickGap: h.maxTickGap,
+        maxTickGapPage: h.maxTickGapPage,
+      };
+    },
     getOutputPeak: () => engine.peak(),
     tempoRange: { min: MIN_BPM, max: MAX_BPM },
     getTempo: deps.getTempo,
     setTempo: deps.setTempo,
+    swingRange: { min: MIN_SWING, max: MAX_SWING },
+    getSwing: deps.getSwing,
+    setSwing: deps.setSwing,
+    swingDelay: (step, sw = deps.getSwing(), bpm = deps.getTempo()) => swingDelay(step, bpm, sw),
+    getDisplay: deps.getDisplay,
+    getScheduledSteps: () => transport.scheduledSteps(),
     knobBounds: (id) => toViewport(knobBounds(id)),
     knobCenter: (id) => center(toViewport(knobBounds(id))),
   };

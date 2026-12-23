@@ -23,8 +23,14 @@ Then open http://localhost:5173.
 | `npm run check:play` | Headless check: kick sound, Play/Stop, running light, capture mode |
 | `npm run check:voices` | Headless check: every voice and the hi-hat choke measured from offline renders, then a live six-row beat |
 | `npm run check:tempo` | Headless check: tempo knob by mouse, the display, exact step timing across a tempo change |
+| `npm run check:swing` | Headless check: swing knob by mouse, exact swung step times, live straight-to-shuffle measured from the scheduled audio times |
 
-Play and stop with the buttons or the space bar. Drag the tempo knob up or down (Shift for fine steps), use the mouse wheel over it for one BPM at a time, or double-click it to go back to 120. The range is 60–200 BPM.
+The headless checks run Chrome with `--disable-gpu`: headless Chrome's emulated GPU stalls the page for up to a second when the canvas redraws outside a frame, which would make the scheduler skip steps. Set `CHROME_ARGS` to override.
+
+Play and stop with the buttons or the space bar. Drag a knob up or down (Shift for fine steps), use the mouse wheel over it for one unit at a time, or double-click it to reset.
+
+- **Tempo:** 60–200 BPM, starts at 120.
+- **Swing:** 50% (straight) to 75% (heavy shuffle), starts at 50%. Every second 16th is pushed later: at S% the first 16th of each pair takes S% of the pair's time. The display shows the swing while you turn it, then goes back to BPM.
 
 ## Capture mode
 
@@ -45,6 +51,11 @@ The page exposes `window.beatgrid` for headless scripts:
 - `getStats()`: trigger count per track and the AudioContext state
 - `getOutputPeak()`: loudest output sample in the last ~45 ms
 - `getTempo()`, `setTempo(bpm)`, `tempoRange`: the tempo; `setTempo` rounds, clamps to 60–200 and returns the value used
-- `knobCenter('tempo')`, `knobBounds('tempo')`: the knob, for dragging it with the mouse (up is faster, 2 px per BPM)
+- `getSwing()`, `setSwing(percent)`, `swingRange`: the swing; `setSwing` rounds, clamps to 50–75 and returns the value used
+- `swingDelay(step, swing?, bpm?)`: how late a step starts, in seconds, by the app's own swing rule
+- `getDisplay()`: what the red display shows, `{ shows: 'tempo' | 'swing', value }`
+- `getScheduledSteps()`: the last ~32 scheduled steps with their start times on the audio (or capture) clock, swing included
+- `knobCenter(id)`, `knobBounds(id)` for `'tempo'` and `'swing'`: the knobs, for dragging with the mouse (up increases; tempo 2 px per BPM, swing 4 px per %)
+- `getStats()` also reports scheduler health: `skippedSteps`, `lateSteps`, and the longest gap between scheduler ticks on the audio clock (`maxTickGap`) and the page clock (`maxTickGapPage`)
 
 © 2026 Tiny Moosh Games Inc.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { displayText, SEG, segmentsFor } from '../ui/sevenSegment';
-import { clampBpm, dragTempo, KNOB_SWEEP, knobAngle, MAX_BPM, MIN_BPM } from './tempo';
+import { clampBpm, clampKnob, dragKnobValue, dragTempo, KNOB_SWEEP, knobAngle, MAX_BPM, MIN_BPM, SWING_KNOB } from './tempo';
 
 describe('tempo', () => {
   it('clamps to 60–200 whole BPM', () => {
@@ -15,6 +15,15 @@ describe('tempo', () => {
     expect(dragTempo(120, 20)).toBe(110);
     expect(dragTempo(120, -20, true)).toBe(123); // fine: 8 px per BPM, rounded
     expect(dragTempo(120, -10_000)).toBe(MAX_BPM);
+  });
+
+  it('swing knob: 50–75%, 4 px per percent, up is more swing', () => {
+    expect(clampKnob(SWING_KNOB, 49)).toBe(50);
+    expect(clampKnob(SWING_KNOB, 80)).toBe(75);
+    expect(dragKnobValue(SWING_KNOB, 50, -40)).toBe(60);
+    expect(dragKnobValue(SWING_KNOB, 50, -100)).toBe(75); // full travel is 100 px
+    expect(dragKnobValue(SWING_KNOB, 60, -24, true)).toBe(62);
+    expect(SWING_KNOB.default).toBe(50); // straight until turned
   });
 
   it('maps the range onto the knob sweep', () => {

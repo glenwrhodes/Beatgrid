@@ -111,6 +111,23 @@ describe('Transport', () => {
     expect(firstAt(60 / 90 / 4)).toBeGreaterThan(firstAt(0.075));
   });
 
+  it('swings the off-beat 16ths, and a swing change takes effect while playing', async () => {
+    const e = new FakeEngine();
+    const hats = patternFromStrings(['.... .... .... ....', '.... .... .... ....', '.... .... .... ....', 'xxxx xxxx xxxx xxxx', '.... .... .... ....', '.... .... .... ....']);
+    let swing = 50;
+    const tr = new Transport(e, () => hats, () => 120, { startDelay: 0, getSwing: () => swing });
+    await tr.play();
+    runFor(e, tr, 0.4); // straight
+    swing = 75;
+    runFor(e, tr, 0.9); // heavy shuffle
+    const gaps = e.hits.map((h) => h.time).slice(1).map((t, i) => +(t - e.hits[i].time).toFixed(4));
+    const firstSwung = gaps.indexOf(0.1875);
+    expect(gaps.slice(0, firstSwung).every((g) => g === 0.125)).toBe(true); // even before
+    // After: long-short, long-short… (3:1 at 75%), never a doubled or dropped hit.
+    expect(gaps.slice(firstSwung)).toEqual(gaps.slice(firstSwung).map((_, i) => (i % 2 === 0 ? 0.1875 : 0.0625)));
+    expect(gaps.slice(firstSwung).length).toBeGreaterThanOrEqual(6);
+  });
+
   it('does not sound steps that are already late', async () => {
     const e = new FakeEngine();
     const tr = new Transport(e, () => beat, () => 120, { startDelay: 0 });

@@ -1,7 +1,7 @@
 import { AudioEngine, CaptureEngine } from './audio/engine';
 import { emptyPattern, toggleStep, type Pattern } from './core/pattern';
-import { clampBpm, dragTempo } from './core/tempo';
-import { DEFAULT_BPM } from './core/timing';
+import { clampKnob, dragKnobValue, SWING_KNOB, TEMPO_KNOB, type KnobSpec } from './core/tempo';
+import { DEFAULT_BPM, DEFAULT_SWING } from './core/timing';
 import { installHook } from './hook';
 import { Transport } from './transport';
 import {
@@ -26,16 +26,20 @@ const staticLayer = document.createElement('canvas');
 
 let pattern: Pattern = emptyPattern();
 let bpm = DEFAULT_BPM;
+let swing = DEFAULT_SWING;
 let hover: PadHit | null = null;
 let hoverButton: ButtonId | null = null;
 let pressed: ButtonId | null = null;
 let hoverKnob: KnobId | null = null;
 /** Knob being dragged: where the drag began, in screen pixels, and the value then. */
 let drag: { id: KnobId; pointerId: number; startY: number; startValue: number } | null = null;
+/** After the swing changes, the display shows it until this page-clock time (ms). */
+let swingShownUntil = -Infinity;
+const SWING_SHOW_MS = 1200;
 
 /** Set the tempo (clamped to 60–200 whole BPM). The scheduler reads it for every new step. */
 function setTempo(value: number): number {
-  const next = clampBpm(value, bpm);
+  const next = clampKnob(TEMPO_KNOB, value, bpm);
   if (next !== bpm) {
     bpm = next;
     render();
@@ -43,13 +47,28 @@ function setTempo(value: number): number {
   return bpm;
 }
 
+/** Set the swing (clamped to 50–75 whole %). The display shows it for a moment. */
+function setSwing(value: number): number {
+  const next = clampKnob(SWING_KNOB, value, swing);
+  swingShownUntil = performance.now() + SWING_SHOW_MS;
+  setTimeout(render, SWING_SHOW_MS + 20); // switch the display back to BPM
+  if (next !== swing) swing = next;
+  render();
+  return swing;
+}
+
+const KNOB_CONTROLS: Record<KnobId, { spec: KnobSpec; get: () => number; set: (v: number) => number }> = {
+  tempo: { spec: TEMPO_KNOB, get: () => bpm, set: setTempo },
+  swing: { spec: SWING_KNOB, get: () => swing, set: setSwing },
+};
+
 const engine = capture ? new CaptureEngine() : new AudioEngine();
 const transport = new Transport(
   engine,
   () => pattern,
   () => bpm,
   // In capture mode step 1 lands on the very frame Play is pressed.
-  { startDelay: capture ? 0 : 0.05 },
+  { startDelay: capture ? 0 : 0.05, getSwing: () => swing },
 );
 
 /* ---- Drawing ---- */
@@ -58,12 +77,17 @@ function panelTransform(g: CanvasRenderingContext2D, c: HTMLCanvasElement): void
   g.setTransform(c.width / PANEL_W, 0, 0, c.height / PANEL_H, 0, 0);
 }
 
+function displayShows(): 'tempo' | 'swing' {
+  return drag?.id === 'swing' || performance.now() < swingShownUntil ? 'swing' : 'tempo';
+}
+
 function render(): void {
   transport.tick();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(staticLayer, 0, 0);
   panelTransform(ctx, canvas);
+  const showSwing = displayShows() === 'swing';
   drawDynamic(ctx, {
     pattern,
     hover,
@@ -73,6 +97,8 @@ function render(): void {
     playhead: transport.playhead(),
     flashes: transport.flashes(),
     bpm,
+    swing,
+    displayShows: showSwing ? 'swing' : 'tempo',
     activeKnob: drag?.id ?? hoverKnob,
   });
 }
@@ -126,7 +152,7 @@ function stop(): void {
 
 /* ---- Input ---- */
 
-function toPanel(e: PointerEvent): { x: number; y: number } {
+function toPanel(e: MouseEvent): { x: number; y: number } {
   const box = canvas.getBoundingClientRect();
   return {
     x: ((e.clientX - box.left) * PANEL_W) / box.width,
@@ -144,7 +170,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const knobId = hitKnob(x, y);
   if (knobId) {
     // Drag up/down to turn; the pointer is captured so the drag keeps going off the knob.
-    drag = { id: knobId, pointerId: e.pointerId, startY: e.clientY, startValue: bpm };
+    drag = { id: knobId, pointerId: e.pointerId, startY: e.clientY, startValue: KNOB_CONTROLS[knobId].get() };
     canvas.setPointerCapture(e.pointerId);
     e.preventDefault();
     render();
@@ -167,6 +193,7 @@ canvas.addEventListener('pointerdown', (e) => {
 function endDrag(e: PointerEvent): void {
   if (drag && e.pointerId === drag.pointerId) {
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    if (drag.id === 'swing') setSwing(swing); // keep the value on the display a moment longer
     drag = null;
     render();
   }
@@ -183,7 +210,8 @@ canvas.addEventListener('pointercancel', endDrag);
 
 canvas.addEventListener('pointermove', (e) => {
   if (drag && e.pointerId === drag.pointerId) {
-    setTempo(dragTempo(drag.startValue, e.clientY - drag.startY, e.shiftKey));
+    const c = KNOB_CONTROLS[drag.id];
+    c.set(dragKnobValue(c.spec, drag.startValue, e.clientY - drag.startY, e.shiftKey));
     return;
   }
   const { x, y } = toPanel(e);
@@ -208,26 +236,25 @@ canvas.addEventListener('pointerleave', () => {
   }
 });
 
-// Mouse wheel over the knob nudges the tempo one BPM per notch.
+// Mouse wheel over a knob nudges it one unit per notch.
 canvas.addEventListener(
   'wheel',
   (e) => {
-    const box = canvas.getBoundingClientRect();
-    const x = ((e.clientX - box.left) * PANEL_W) / box.width;
-    const y = ((e.clientY - box.top) * PANEL_H) / box.height;
-    if (hitKnob(x, y) !== 'tempo' || e.deltaY === 0) return;
+    const { x, y } = toPanel(e);
+    const id = hitKnob(x, y);
+    if (!id || e.deltaY === 0) return;
     e.preventDefault();
-    setTempo(bpm + (e.deltaY < 0 ? 1 : -1));
+    const c = KNOB_CONTROLS[id];
+    c.set(c.get() + (e.deltaY < 0 ? 1 : -1));
   },
   { passive: false },
 );
 
-// Double-click the knob to go back to 120 BPM.
+// Double-click a knob to reset it (120 BPM, straight swing).
 canvas.addEventListener('dblclick', (e) => {
-  const box = canvas.getBoundingClientRect();
-  const x = ((e.clientX - box.left) * PANEL_W) / box.width;
-  const y = ((e.clientY - box.top) * PANEL_H) / box.height;
-  if (hitKnob(x, y) === 'tempo') setTempo(DEFAULT_BPM);
+  const { x, y } = toPanel(e);
+  const id = hitKnob(x, y);
+  if (id) KNOB_CONTROLS[id].set(KNOB_CONTROLS[id].spec.default);
 });
 
 window.addEventListener('keydown', (e) => {
@@ -246,5 +273,8 @@ installHook(canvas, {
   stop,
   getTempo: () => bpm,
   setTempo,
+  getSwing: () => swing,
+  setSwing,
+  getDisplay: () => (displayShows() === 'swing' ? { shows: 'swing', value: swing } : { shows: 'tempo', value: bpm }),
 });
 resize();

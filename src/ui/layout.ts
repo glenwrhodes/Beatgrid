@@ -93,11 +93,13 @@ export const DIGIT_W = 30;
 export const DIGIT_H = 40;
 export const DIGIT_PITCH = 42;
 
-export type KnobId = 'tempo';
+export type KnobId = 'tempo' | 'swing';
 export const KNOB_R = 27;
+export const KNOB_SPACING = 96;
 
 export const KNOBS: Record<KnobId, { cx: number; cy: number }> = {
   tempo: { cx: DISPLAY.x + DISPLAY.w + 70, cy: DISPLAY.y + DISPLAY.h / 2 },
+  swing: { cx: DISPLAY.x + DISPLAY.w + 70 + KNOB_SPACING, cy: DISPLAY.y + DISPLAY.h / 2 },
 };
 
 /** Which knob is under a point (with a little slack around the edge). */
