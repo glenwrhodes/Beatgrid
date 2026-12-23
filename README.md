@@ -27,6 +27,7 @@ Then open http://localhost:5173.
 | `npm run check:debug` | Headless check: D toggles the debug view, off-beat ticks slide right as the swing knob turns, waveforms drawn, capture mode |
 | `npm run check:patterns` | Headless check: a beat in A, B empty, edits in B, back to A by key and button with the beat intact, keys 1–4 |
 | `npm run check:cue` | Headless check: a key pressed while playing cues its pattern, blinks in time, and takes over at the bar line; records the real output and checks the new pattern is heard on the one (saves `shots/cue-recording.wav`) |
+| `npm run check:copy` | Headless check: COPY then a letter; copy A into C, change C, A unchanged; keyboard, cancelling, copying while playing |
 
 The headless checks run Chrome with `--disable-gpu`: headless Chrome's emulated GPU stalls the page for up to a second when the canvas redraws outside a frame, which would make the scheduler skip steps. Set `CHROME_ARGS` to override.
 
@@ -40,6 +41,8 @@ Play and stop with the buttons or the space bar. Drag a knob up or down (Shift f
 Four patterns, **A** to **D**, each with its own steps. Click a pattern key (or press **1**–**4**) to show that pattern on the grid and edit it; the other patterns keep their steps. The selected key stays pushed in with its LED lit, and a small orange dot under a letter means that pattern has steps in it. (Number keys are used instead of A–D because D opens the debug view.)
 
 While playing, pressing another pattern key **cues** it: the current pattern plays to the end of its bar and the new one comes in on the next step 1. Until then the cued key blinks in time, lit for the first half of each beat. The grid follows what you hear, switching when the running light reaches step 1. Press the playing pattern's key to cancel a cue. A cue made in the last ~0.1 s of a bar, after the next bar has already been scheduled, takes effect a bar later. Stop leaves the grid on the pattern that was playing, and Play starts from it.
+
+**Copy:** press **COPY** (or **C**), then a pattern key: the pattern on the grid is copied into that slot, replacing what was there, and that slot is selected (or cued, while playing) so you can start changing the copy. The copy is separate: changing it leaves the original alone. While COPY is armed its key stays in with the LED lit and the caption over the letters says what will be copied. **Esc**, COPY again, or the letter already on the grid cancels.
 
 All sound goes through a limiter whose built-in look-ahead delays everything by about 6 ms. It is the same for every sound, so the timing between hits is unchanged.
 
@@ -84,6 +87,7 @@ The page exposes `window.beatgrid` for headless scripts:
 - `selectPattern(slot)`: press a pattern key by letter or index 0–3; stopped it shows at once, playing it is cued for the next bar line. Returns the letter on the grid
 - `getCuedPattern()`: the letter waiting for the bar line, or `null`
 - `getPatternKeys()`: per key `{ name, selected, cued, led }`, as drawn this frame
+- `pressCopy()`, `getCopyArmed()`: the COPY key (arms, or cancels); `copyButtonCenter()`, `copyButtonBounds()` for clicking it
 - `getBankStrings()`: every pattern as strings, keyed by letter
 - `patternButtonCenter(slot)`, `patternButtonBounds(slot)`: where a pattern key is, for clicking it with the mouse
 - `getStats()` also reports scheduler health: `skippedSteps`, `lateSteps`, and the longest gap between scheduler ticks on the audio clock (`maxTickGap`) and the page clock (`maxTickGapPage`)

@@ -1,7 +1,7 @@
 import { AudioEngine, CaptureEngine } from './audio/engine';
 import { renderWaveforms, type Waveform } from './audio/waveforms';
 import { cursorPosition, measuredOffsets, predictedOffsets } from './core/debug';
-import { emptyBank, keyLooks, PATTERN_COUNT, selectPattern, setPatternAt, type Bank } from './core/bank';
+import { copyPattern, emptyBank, keyLooks, PATTERN_COUNT, PATTERN_NAMES, selectPattern, setPatternAt, type Bank } from './core/bank';
 import { countSteps, toggleStep, type Pattern } from './core/pattern';
 import { clampKnob, dragKnobValue, SWING_KNOB, TEMPO_KNOB, type KnobSpec } from './core/tempo';
 import { DEFAULT_BPM, DEFAULT_SWING, stepDuration } from './core/timing';
@@ -10,6 +10,7 @@ import { Transport } from './transport';
 import {
   fitPanel,
   hitButton,
+  hitCopyButton,
   hitKnob,
   hitPad,
   hitPatternButton,
@@ -51,6 +52,9 @@ let hoverButton: ButtonId | null = null;
 let pressed: ButtonId | null = null;
 let hoverKnob: KnobId | null = null;
 let hoverPattern: number | null = null;
+let hoverCopy = false;
+/** COPY was pressed: the next letter receives the pattern on the grid. */
+let copyArmed = false;
 /** Knob being dragged: where the drag began, in screen pixels, and the value then. */
 let drag: { id: KnobId; pointerId: number; startY: number; startValue: number } | null = null;
 /** Debug view: timing strip and waveform pictures. D toggles it; ?debug=1 starts with it on. */
@@ -124,10 +128,34 @@ function setSwing(value: number): number {
  */
 function pressSlot(slot: number): number {
   if (Number.isInteger(slot) && slot >= 0 && slot < PATTERN_COUNT) {
+    if (copyArmed) {
+      copyArmed = false;
+      // Copying onto the pattern on the grid would change nothing: just cancel.
+      if (slot === gridSlot()) {
+        render();
+        return gridSlot();
+      }
+      bank = copyPattern(bank, gridSlot(), slot);
+    }
     if (!transport.cuePattern(slot)) bank = selectPattern(bank, slot);
     render();
   }
   return gridSlot();
+}
+
+/**
+ * COPY: arms (or, pressed again, disarms) a copy. The next pattern key
+ * pressed gets a copy of the pattern on the grid and is then selected (or
+ * cued, while playing), so you can start changing the copy straight away.
+ */
+function pressCopy(): boolean {
+  copyArmed = !copyArmed;
+  render();
+  return copyArmed;
+}
+
+function cancelCopy(): void {
+  if (copyArmed) pressCopy();
 }
 
 const KNOB_CONTROLS: Record<KnobId, { spec: KnobSpec; get: () => number; set: (v: number) => number }> = {
@@ -177,6 +205,9 @@ function render(): void {
     patternKeys: keyLooks(gridSlot(), transport.cuedSlot(), transport.playhead()),
     hoverPattern,
     patternsUsed: bank.patterns.map((p) => countSteps(p) > 0),
+    copyArmed,
+    hoverCopy,
+    gridLetter: PATTERN_NAMES[gridSlot()],
   });
 }
 
@@ -268,6 +299,10 @@ canvas.addEventListener('pointerdown', (e) => {
     pressSlot(slot);
     return;
   }
+  if (hitCopyButton(x, y)) {
+    pressCopy();
+    return;
+  }
   const hit = hitPad(x, y);
   if (!hit) return;
   bank = setPatternAt(bank, gridSlot(), toggleStep(pattern(), hit.track, hit.step));
@@ -303,22 +338,25 @@ canvas.addEventListener('pointermove', (e) => {
   const btn = hitButton(x, y);
   const knobId = hitKnob(x, y);
   const slot = hitPatternButton(x, y);
-  canvas.style.cursor = knobId ? 'ns-resize' : hit || btn || slot !== null ? 'pointer' : 'default';
-  if (!samePad(hit, hover) || btn !== hoverButton || knobId !== hoverKnob || slot !== hoverPattern) {
+  const copy = hitCopyButton(x, y);
+  canvas.style.cursor = knobId ? 'ns-resize' : hit || btn || slot !== null || copy ? 'pointer' : 'default';
+  if (!samePad(hit, hover) || btn !== hoverButton || knobId !== hoverKnob || slot !== hoverPattern || copy !== hoverCopy) {
     hover = hit;
     hoverButton = btn;
     hoverKnob = knobId;
     hoverPattern = slot;
+    hoverCopy = copy;
     render();
   }
 });
 
 canvas.addEventListener('pointerleave', () => {
-  if (hover || hoverButton || hoverKnob || hoverPattern !== null) {
+  if (hover || hoverButton || hoverKnob || hoverPattern !== null || hoverCopy) {
     hover = null;
     hoverButton = null;
     hoverKnob = null;
     hoverPattern = null;
+    hoverCopy = false;
     render();
   }
 });
@@ -352,6 +390,10 @@ window.addEventListener('keydown', (e) => {
     else void play();
   } else if (e.code === 'KeyD') {
     setDebug(!debug);
+  } else if (e.code === 'KeyC') {
+    pressCopy();
+  } else if (e.code === 'Escape') {
+    cancelCopy();
   } else {
     // 1–4 (top row or keypad) pick pattern A–D. Not A–D: D is the debug view.
     const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
@@ -365,6 +407,8 @@ installHook(canvas, {
   getBank: () => bank,
   selectPattern: pressSlot,
   getGridSlot: gridSlot,
+  pressCopy,
+  getCopyArmed: () => copyArmed,
   getCuedSlot: () => transport.cuedSlot(),
   getKeyLooks: () => keyLooks(gridSlot(), transport.cuedSlot(), transport.playhead()),
   transport,

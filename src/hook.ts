@@ -3,7 +3,7 @@ import { patternToStrings, STEPS, TRACKS, type Pattern } from './core/pattern';
 import { MAX_BPM, MIN_BPM } from './core/tempo';
 import { MAX_SWING, MIN_SWING, swingDelay } from './core/timing';
 import type { Transport } from './transport';
-import { BUTTONS, knobBounds, padRect, patternButtonRect, PANEL_W, stepX, type ButtonId, type KnobId, type Rect } from './ui/layout';
+import { BUTTONS, COPY_BUTTON, knobBounds, padRect, patternButtonRect, PANEL_W, stepX, type ButtonId, type KnobId, type Rect } from './ui/layout';
 import type { DebugView } from './ui/panel';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -113,6 +113,15 @@ export interface BeatgridHook {
   /** Where a pattern button is (by letter or index), for clicking it with the mouse. */
   patternButtonBounds(slot: string | number): Box;
   patternButtonCenter(slot: string | number): { x: number; y: number };
+  /**
+   * Press COPY (like clicking it or pressing C): arms a copy, or cancels one.
+   * While armed, the next pattern key pressed gets a copy of the pattern on
+   * the grid and is then selected (cued while playing). Returns whether armed.
+   */
+  pressCopy(): boolean;
+  getCopyArmed(): boolean;
+  copyButtonBounds(): Box;
+  copyButtonCenter(): { x: number; y: number };
 }
 
 declare global {
@@ -127,6 +136,8 @@ export interface HookDeps {
   /** Press a key by index; returns the slot on the grid. */
   selectPattern: (slot: number) => number;
   getGridSlot: () => number;
+  pressCopy: () => boolean;
+  getCopyArmed: () => boolean;
   getCuedSlot: () => number | null;
   getKeyLooks: () => KeyLook[];
   transport: Transport;
@@ -241,5 +252,9 @@ export function installHook(canvas: HTMLCanvasElement, deps: HookDeps): void {
       Object.fromEntries(deps.getBank().patterns.map((p, i) => [PATTERN_NAMES[i], patternToStrings(p)])),
     patternButtonBounds: (slot) => toViewport(patternButtonRect(toSlot(slot))),
     patternButtonCenter: (slot) => center(toViewport(patternButtonRect(toSlot(slot)))),
+    pressCopy: deps.pressCopy,
+    getCopyArmed: deps.getCopyArmed,
+    copyButtonBounds: () => toViewport(COPY_BUTTON),
+    copyButtonCenter: () => center(toViewport(COPY_BUTTON)),
   };
 }

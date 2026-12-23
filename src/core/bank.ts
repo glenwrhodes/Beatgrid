@@ -69,3 +69,14 @@ export function setPatternAt(b: Bank, slot: number, p: Pattern): Bank {
   checkSlot(slot);
   return { ...b, patterns: b.patterns.map((old, i) => (i === slot ? p : old)) };
 }
+
+/**
+ * Copy one slot's pattern into another. Patterns are never changed in place
+ * (every edit makes a new one), so the two slots can be edited separately
+ * from here on. Copying a slot onto itself changes nothing.
+ */
+export function copyPattern(b: Bank, from: number, to: number): Bank {
+  checkSlot(from);
+  checkSlot(to);
+  return from === to ? b : setPatternAt(b, to, b.patterns[from]);
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentPattern, emptyBank, keyLooks, PATTERN_COUNT, selectPattern, setCurrentPattern, slotOf } from './bank';
+import { copyPattern, currentPattern, emptyBank, keyLooks, PATTERN_COUNT, selectPattern, setCurrentPattern, setPatternAt, slotOf } from './bank';
 import { countSteps, patternToStrings, toggleStep } from './pattern';
 
 describe('pattern bank', () => {
@@ -60,5 +60,31 @@ describe('pattern key looks', () => {
 
   it('a cue for the slot already on the grid is not shown as cued', () => {
     expect(keyLooks(1, 1, 2)[1]).toEqual({ selected: true, cued: false, led: true });
+  });
+});
+
+describe('copy', () => {
+  it('copies A into C; changing C afterwards leaves A as it was', () => {
+    let b = emptyBank();
+    for (const [t, s] of [[0, 0], [0, 8], [1, 4], [3, 2]]) b = setCurrentPattern(b, toggleStep(currentPattern(b), t, s));
+    const a = patternToStrings(b.patterns[0]);
+    b = copyPattern(b, 0, 2);
+    expect(patternToStrings(b.patterns[2])).toEqual(a);
+    b = selectPattern(b, 2);
+    b = setCurrentPattern(b, toggleStep(currentPattern(b), 0, 0)); // remove a kick in C
+    b = setCurrentPattern(b, toggleStep(currentPattern(b), 5, 15)); // add a tom in C
+    expect(patternToStrings(b.patterns[0])).toEqual(a);
+    expect(patternToStrings(b.patterns[2])[0]).toBe('........x.......');
+    expect(patternToStrings(b.patterns[2])[5]).toBe('...............x');
+  });
+
+  it('overwrites what was in the target, leaves the others, and copying onto itself does nothing', () => {
+    let b = setPatternAt(emptyBank(), 1, toggleStep(emptyBank().patterns[1], 2, 2));
+    const b0 = b;
+    b = copyPattern(b, 0, 1);
+    expect(countSteps(b.patterns[1])).toBe(0);
+    expect(b.patterns[3]).toBe(b0.patterns[3]);
+    expect(copyPattern(b0, 1, 1)).toBe(b0);
+    expect(() => copyPattern(b0, 0, 4)).toThrow(RangeError);
   });
 });

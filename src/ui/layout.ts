@@ -110,6 +110,18 @@ export function hitPatternButton(x: number, y: number, count = 4): number | null
   return null;
 }
 
+/** COPY: right of D, a little apart from the letters, the same height. */
+export const COPY_BUTTON: Rect = {
+  x: PATTERN_X + 4 * (PATTERN_BUTTON_W + PATTERN_BUTTON_GAP) + 10,
+  y: PATTERN_Y,
+  w: 60,
+  h: PATTERN_BUTTON_H,
+};
+
+export function hitCopyButton(x: number, y: number): boolean {
+  return contains(COPY_BUTTON, x, y);
+}
+
 /* ---- Tempo display and knobs, top left ---- */
 
 /** The red seven-segment BPM window. */

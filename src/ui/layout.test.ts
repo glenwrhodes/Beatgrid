@@ -15,6 +15,8 @@ import {
   hitButton,
   hitPatternButton,
   patternButtonRect,
+  COPY_BUTTON,
+  hitCopyButton,
   hitPad,
   padRect,
   PANEL_H,
@@ -152,5 +154,17 @@ describe('pattern buttons', () => {
       expect(hitButton(r.x + r.w / 2, r.y + r.h / 2)).toBeNull();
       expect(hitKnob(r.x + r.w / 2, r.y + r.h / 2)).toBeNull();
     }
+  });
+});
+
+describe('copy key', () => {
+  it('sits right of D, clear of the transport, and is hit only on itself', () => {
+    const d = patternButtonRect(3);
+    const c = COPY_BUTTON;
+    expect(c.x).toBeGreaterThan(d.x + d.w + 4);
+    expect(c.x + c.w).toBeLessThan(BUTTONS.play.x - 40);
+    expect(hitCopyButton(c.x + c.w / 2, c.y + c.h / 2)).toBe(true);
+    expect(hitPatternButton(c.x + c.w / 2, c.y + c.h / 2)).toBeNull();
+    expect(hitCopyButton(d.x + d.w / 2, d.y + d.h / 2)).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import { displayText, drawDigit, segmentsFor, type DigitStyle } from './sevenSeg
 import {
   BUTTONS,
   CHEEK_W,
+  COPY_BUTTON,
   DIGIT_H,
   DIGIT_PITCH,
   DIGIT_W,
@@ -59,6 +60,11 @@ export interface PanelView {
   hoverPattern: number | null;
   /** Per slot: does it have any steps in it. */
   patternsUsed: readonly boolean[];
+  /** COPY pressed: the next letter pressed receives the pattern on the grid. */
+  copyArmed: boolean;
+  hoverCopy: boolean;
+  /** Letter of the pattern on the grid (what COPY would copy). */
+  gridLetter: string;
 }
 
 export interface DebugView {
@@ -477,10 +483,39 @@ function button(g: CanvasRenderingContext2D, id: ButtonId, pressed: boolean, hov
 
 /* ---- Pattern buttons A–D ---- */
 
-function patternLabels(g: CanvasRenderingContext2D): void {
+/** Caption over the letters. While COPY is armed it says what goes where. */
+function patternCaption(g: CanvasRenderingContext2D, copyArmed: boolean, gridLetter: string): void {
   const a = patternButtonRect(0);
   const d = patternButtonRect(PATTERN_COUNT - 1);
-  smallLabel(g, 'PATTERN  ·  1–4', (a.x + d.x + d.w) / 2, a.y - 21);
+  const x = (a.x + d.x + d.w) / 2;
+  if (!copyArmed) {
+    smallLabel(g, 'PATTERN  ·  1–4', x, a.y - 21);
+    return;
+  }
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '800 11px "Helvetica Neue", Arial, sans-serif';
+  g.fillStyle = '#d4520f';
+  g.fillText(`COPY ${gridLetter} TO…  1–4`, x, a.y - 21);
+}
+
+/** Static: the COPY key's name underneath, like PLAY and STOP. */
+function copyLabel(g: CanvasRenderingContext2D): void {
+  const c = COPY_BUTTON;
+  smallLabel(g, 'COPY  ·  C', c.x + c.w / 2, c.y + c.h + 15, true);
+}
+
+/** COPY: two overlapping sheets. Stays pushed in with its LED lit while armed. */
+function copyKey(g: CanvasRenderingContext2D, armed: boolean, hover: boolean): void {
+  const r = keyBody(g, COPY_BUTTON, armed, hover);
+  const cx = r.x + r.w / 2 + 4;
+  const cy = r.y + r.h / 2 + 2;
+  g.lineWidth = 2;
+  g.strokeStyle = '#26282b';
+  g.strokeRect(cx - 9, cy - 9, 12, 14);
+  g.fillStyle = armed ? '#e8641c' : '#26282b';
+  g.fillRect(cx - 3, cy - 4, 12, 14);
+  led(g, r.x + 11, r.y + 11, 3.4, armed ? 1 : 0, 'red');
 }
 
 /**
@@ -673,7 +708,7 @@ export function drawStatic(g: CanvasRenderingContext2D): void {
   gridChrome(g);
   for (let t = 0; t < TRACKS.length; t++) trackLabel(g, t);
   transportLabels(g);
-  patternLabels(g);
+  copyLabel(g);
   tempoChrome(g);
 
   // Corner screws on the metal face.
@@ -704,6 +739,8 @@ export function drawDynamic(g: CanvasRenderingContext2D, view: PanelView): void 
   for (let i = 0; i < PATTERN_COUNT; i++) {
     patternButton(g, i, view.patternKeys[i], view.hoverPattern === i, view.patternsUsed[i] ?? false);
   }
+  patternCaption(g, view.copyArmed, view.gridLetter);
+  copyKey(g, view.copyArmed, view.hoverCopy);
   display(g, view.displayShows === 'swing' ? view.swing : view.bpm, view.displayShows);
   const tk = KNOBS.tempo;
   knob(g, tk.cx, tk.cy, knobAngle(view.bpm, MIN_BPM, MAX_BPM), view.activeKnob === 'tempo');
